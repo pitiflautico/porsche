@@ -711,6 +711,7 @@ const BARS_IDLE = (() => {
       animateTextRandomBlur,
       animateTextRandomBlurOut,
     } from "../../../scripts/gsap-text-random-blur";
+    import { titleIn, titleHide, titleOut } from "../../../scripts/text-reveal";
     import { BlobTransition } from "../../../scripts/blob-transition";
 
     // Unified blob transition (same shader, same colour) for every
@@ -1621,6 +1622,7 @@ const BARS_IDLE = (() => {
         opacity: 1,
         duration,
         stagger,
+        delay,
         ease: "power2.out",
       });
     }
@@ -1631,8 +1633,14 @@ const BARS_IDLE = (() => {
       // City, model and VIN all type in (like the section-2 lead),
       // staggered so they build one after another. `delay` lets the
       // caller hold the start until a covering curtain has opened.
+      // Section title + city enter like the white titles (masked line,
+      // chars rising curved → flat); model and VIN then type in.
+      titleIn(panel.querySelector<HTMLElement>(".reunion__data > .subtitle"), { delay });
+      titleIn(panel.querySelector<HTMLElement>(".reunion__location-country"), {
+        delay: delay + 0.2,
+        maxSpread: 0.45,
+      });
       const seq = [
-        panel.querySelector<HTMLElement>(".reunion__location-country"),
         panel.querySelector<HTMLElement>(".reunion__title"),
         panel.querySelector<HTMLElement>(".reunion__vin-number"),
       ];
@@ -1641,7 +1649,7 @@ const BARS_IDLE = (() => {
         typeText(el, el.textContent || "", {
           stagger: 0.018,
           duration: 0.22,
-          delay: delay + i * 0.06,
+          delay: delay + 0.45 + i * 0.06,
         });
       });
     }
@@ -1651,8 +1659,9 @@ const BARS_IDLE = (() => {
     function hidePanelText(slideIdx: number) {
       const panel = panels[slideIdx];
       if (!panel) return;
+      titleHide(panel.querySelector<HTMLElement>(".reunion__data > .subtitle"));
+      titleHide(panel.querySelector<HTMLElement>(".reunion__location-country"));
       const sels = [
-        ".reunion__location-country",
         ".reunion__title",
         ".reunion__vin-number",
       ];
@@ -1678,6 +1687,8 @@ const BARS_IDLE = (() => {
         panel.querySelector<HTMLElement>(".reunion__vin-number"),
       ].filter(Boolean) as HTMLElement[];
       targets.forEach((el) => animateTextRandomBlurOut(el, () => {}));
+      titleOut(panel.querySelector<HTMLElement>(".reunion__data > .subtitle"));
+      titleOut(panel.querySelector<HTMLElement>(".reunion__location-country"));
     }
 
     function goToState(idx: number) {

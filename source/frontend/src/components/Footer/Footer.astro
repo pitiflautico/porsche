@@ -21,26 +21,17 @@ const { tagline } = Astro.props;
 </footer>
 
 <script>
-  import gsap from "gsap";
-  import { ScrollTrigger } from "gsap/ScrollTrigger";
-  import { animateTextRandomBlur } from "../../scripts/gsap-text-random-blur";
+  import { revealWhenVisible } from "../../scripts/text-reveal";
 
-  gsap.registerPlugin(ScrollTrigger);
-
+  // Same entrance as the white titles. Fires only once the tagline is
+  // well inside the viewport (and a beat later): with the old
+  // "top 88%" trigger it played while barely peeking in, so it read as
+  // "already animated" by the time it was on screen.
   function initFooterTaglineAnimation() {
-    const block = document.querySelector<HTMLElement>(".footer__tagline");
-    const text = document.querySelector<HTMLElement>(".footer__tagline-text");
-    if (!block || !text) return;
-
-    gsap.set(text, { opacity: 0 });
-
-    ScrollTrigger.create({
-      trigger: block,
-      start: "top 88%",
-      onEnter: () => {
-        animateTextRandomBlur(text, { yOffset: 30, blur: 6 });
-        gsap.set(text, { opacity: 1 });
-      },
+    revealWhenVisible(document.querySelector<HTMLElement>(".footer__tagline-text"), {
+      threshold: 1,
+      rootMargin: "0px 0px -22% 0px",
+      delay: 0.25,
     });
   }
 
