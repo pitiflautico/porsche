@@ -21,18 +21,39 @@ const { tagline } = Astro.props;
 </footer>
 
 <script>
-  import { revealWhenVisible } from "../../scripts/text-reveal";
+  import gsap from "gsap";
+  import { animateTextRandomBlur } from "../../scripts/gsap-text-random-blur";
 
-  // Same entrance as the white titles. Fires only once the tagline is
-  // well inside the viewport (and a beat later): with the old
-  // "top 88%" trigger it played while barely peeking in, so it read as
-  // "already animated" by the time it was on screen.
+  // The footer keeps its own effect (random per-letter blur). The CSS
+  // parks the tagline at opacity 0 until it plays.
+  // Trigger: an IntersectionObserver, not ScrollTrigger — the footer only
+  // joins the flow in gallery mode, when ScrollTrigger positions are
+  // stale. It fires late on purpose (tagline well inside the viewport,
+  // then a short beat), so it is not "already animated" on arrival.
   function initFooterTaglineAnimation() {
-    revealWhenVisible(document.querySelector<HTMLElement>(".footer__tagline-text"), {
-      threshold: 1,
-      rootMargin: "0px 0px -22% 0px",
-      delay: 0.25,
-    });
+    const text = document.querySelector<HTMLElement>(".footer__tagline-text");
+    if (!text) return;
+    gsap.set(text, { opacity: 0 });
+    let played = false;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && !played) {
+            played = true;
+            gsap.delayedCall(0.25, () => {
+              gsap.set(text, { opacity: 1 });
+              animateTextRandomBlur(text, { yOffset: 30, blur: 6 });
+            });
+          } else if (!entry.isIntersecting && played && entry.boundingClientRect.top > 0) {
+            // left through the bottom: replay next time it comes in
+            played = false;
+            gsap.set(text, { opacity: 0 });
+          }
+        }
+      },
+      { threshold: 0.9, rootMargin: "0px 0px -15% 0px" },
+    );
+    io.observe(text);
   }
 
   if (document.readyState === "loading") {
