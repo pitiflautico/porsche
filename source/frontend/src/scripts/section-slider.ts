@@ -250,6 +250,9 @@ export function initSectionSlider() {
 
     // ---- Wheel / touch handoff -------------------------------------------
     function onWheel(e: WheelEvent) {
+      // A dialog (e.g. the story player) owns the input while it is open:
+      // never change section behind it.
+      if (document.body.classList.contains("is-dialog-open")) return;
       if (animating || performance.now() < cooldown) {
         // During a transition / cooldown, freeze everything (Lenis too).
         if (mode !== "quotes") block(e);

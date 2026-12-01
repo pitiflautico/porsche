@@ -10,6 +10,7 @@ import { sanity } from "../../../lib/sanity";
 import { GALLERY_PHOTOS_QUERY, type GalleryPhoto } from "../../../lib/sanity-queries";
 import Gallery from "../Gallery/Gallery.astro";
 import { t, type Locale } from "../../../i18n/utils";
+import CloseButton from "../../CloseButton/CloseButton.astro";
 
 interface Props {
   locale?: Locale;
@@ -152,7 +153,7 @@ const BARS_IDLE = (() => {
                 </div>
 
                 <div class="ctas">
-                  <button type="button" class="btn btn--primary reunion__cta is-visible">
+                  <button type="button" class="btn btn--primary reunion__cta is-visible" data-video={r.video[L]} aria-haspopup="dialog">
                     <span class="reunion__cta-icon" aria-hidden="true">
                       <svg width="1.2em" height="1.2em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:block;margin:auto;" stroke-linecap="round" stroke-linejoin="round">
                         <polygon points="10,8 16,12 10,16" fill="currentColor"></polygon>
@@ -283,7 +284,90 @@ const BARS_IDLE = (() => {
     </div>
   </section>
 
+  {/* "Conoce esta historia" player — shared by every panel (see
+      story-player.ts). Outside the section: the section is a
+      transformed slider layer, which would break position: fixed. */}
+  <div class="story-player" data-story-player role="dialog" aria-modal="true" aria-hidden="true" aria-label="Video">
+    <div class="story-player__backdrop" data-story-backdrop></div>
+    <div class="story-player__frame" data-story-frame>
+      <img class="story-player__poster" data-story-poster alt="" />
+      <div class="story-player__media" data-story-media></div>
+    </div>
+    <CloseButton label={t(L, "nav.closeMenu")} class="story-player__close" />
+  </div>
+
   <style is:global>
+    /* "Conoce esta historia" player (story-player.ts). The frame's box is
+       animated in px by GSAP: button → preview card → full player. */
+    .story-player {
+      position: fixed;
+      inset: 0;
+      z-index: 1200;
+      pointer-events: none;
+      visibility: hidden;
+    }
+    .story-player__backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.88);
+      opacity: 0;
+      visibility: hidden;
+    }
+    .story-player__frame {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 0;
+      height: 0;
+      overflow: hidden;
+      background: #000;
+      border: 1px solid #fa9702;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      cursor: pointer;
+    }
+    .story-player.is-preview .story-player__frame,
+    .story-player.is-open .story-player__frame,
+    .story-player.is-open .story-player__backdrop,
+    .story-player.is-open .story-player__close {
+      pointer-events: auto;
+    }
+    .story-player.is-open .story-player__frame {
+      cursor: auto;
+      border-color: transparent;
+    }
+    .story-player__poster,
+    .story-player__media,
+    .story-player__iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      object-fit: cover;
+    }
+    /* In the preview the embed is just moving picture: no YouTube UI
+       reacting to the pointer, the click belongs to the frame. */
+    .story-player__iframe {
+      transition: transform 1.05s cubic-bezier(0.87, 0, 0.13, 1);
+    }
+    /* Scaled up to crop the strips where YouTube draws its own title bar
+       and logo, so the preview reads as pure footage. */
+    .story-player.is-preview .story-player__iframe {
+      pointer-events: none;
+      transform: scale(1.45);
+    }
+    .story-player__close {
+      position: fixed;
+      top: 32px;
+      right: 40px;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+    .story-player.is-open .story-player__close {
+      opacity: 1;
+      transition-delay: 0.6s;
+    }
+
     /* Override the original reunions.scss sizing (height: 500vh,
        min-height: 3600px) — V2 lives in a single viewport. */
     /* Tall wrapper with sticky stage. Gallery section sits right after
@@ -681,6 +765,7 @@ const BARS_IDLE = (() => {
     import { BlobTransition } from "../../../scripts/blob-transition";
     import { drawSignature } from "../../../scripts/signature-draw";
     const sigCancel = new WeakMap<HTMLElement, () => void>();
+    import { initStoryPlayer } from "../../../scripts/story-player";
 
     // Unified blob transition (same shader, same colour) for every
     // handoff inside Reunions: slide-to-slide, AND the Gallery
@@ -1549,16 +1634,13 @@ const BARS_IDLE = (() => {
           if (group.length) updateTooltip(group);
         });
       });
-
-      // CTA "Conoce esta historia" — plays the currently selected person's
-      // audio (same toggle behavior as the play disc).
-      const cta = panel.querySelector<HTMLButtonElement>(".reunion__cta");
-      // Its rollover is the shared split-hover cascade (data-split-hover
-      // on the label), like every other button on the site.
-      cta?.addEventListener("click", () => {
-        tooltipAudio?.click();
-      });
     });
+
+    // CTA "Conoce esta historia": hover → muted film preview grown out of
+    // the button, click → the same preview grows into the full player.
+    initStoryPlayer(
+      Array.from(document.querySelectorAll<HTMLElement>("#reunions .reunion__cta")),
+    );
 
     function goToStateForSlide(slideIdx: number) {
       // Jump to the first person of that slide.
