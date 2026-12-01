@@ -1,5 +1,16 @@
 @use 'variables' as *;
 
+// Cascade-swap hover — the site-wide rollover for every button and link
+// (reference: header "CREA TU OWNERS REUNION").
+//
+// Each unit (char or word) is clipped to its own box; on hover the top
+// copy slides out upward while a copy waiting below slides in. The clip
+// box reaches $split-reach above the line so accents (Í, É, Ú) are not
+// cut off; both copies travel that extra distance so the outgoing one
+// still clears the visible box completely.
+$split-reach: 0.4em;
+$split-ease: cubic-bezier(0.76, 0, 0.24, 1);
+
 [data-split-hover] {
   line-height: 1;
 }
@@ -11,13 +22,13 @@
   vertical-align: top;
 
   @media (min-width: ($bp-lg)) {
-    clip-path: inset(-0.1em 0 0.1em 0);
+    clip-path: inset(-#{$split-reach} 0 0.1em 0);
   }
 
   &__top {
     display: block;
     line-height: 1;
-    transition: transform 0.5s cubic-bezier(0.76, 0, 0.24, 1);
+    transition: transform 0.5s $split-ease;
     transition-delay: calc(var(--i) * 0.03s);
     will-change: transform;
   }
@@ -26,10 +37,10 @@
     display: none;
 
     position: absolute;
-    top: 100%;
+    top: calc(100% + #{$split-reach});
     left: 0;
 
-    transition: transform 0.5s cubic-bezier(0.76, 0, 0.24, 1);
+    transition: transform 0.5s $split-ease;
     transition-delay: calc(var(--i) * 0.03s);
     will-change: transform;
 
@@ -42,7 +53,15 @@
   }
 }
 
-[data-split-hover]:hover .split-char__top,
-[data-split-hover]:hover .split-char__bottom {
-  transform: translateY(-100%);
+// Triggered by hovering the split element itself OR the button/link that
+// contains it (so the whole CTA box is the hover target, not just its
+// text). Only where a real pointer hovers and the bottom copy exists —
+// on touch a sticky :hover would otherwise leave the label shifted.
+@media (hover: hover) and (min-width: ($bp-lg)) {
+  [data-split-hover]:hover .split-char__top,
+  [data-split-hover]:hover .split-char__bottom,
+  :is(a, button):hover [data-split-hover] .split-char__top,
+  :is(a, button):hover [data-split-hover] .split-char__bottom {
+    transform: translateY(calc(-100% - #{$split-reach}));
+  }
 }

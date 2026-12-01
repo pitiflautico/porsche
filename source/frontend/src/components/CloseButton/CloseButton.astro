@@ -16,5 +16,5 @@ const { id, label = "Cerrar", class: className } = Astro.props;
   id={id}
   aria-label={label}
 >
-  {label}
+  <span data-split-hover="words">{label}</span>
 </button>

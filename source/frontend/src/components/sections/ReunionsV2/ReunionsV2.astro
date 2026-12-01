@@ -141,8 +141,8 @@ const BARS_IDLE = (() => {
                                 cascade-swap animation as the menu items
                                 in the header. Long/short variants are
                                 still toggled by CSS at the breakpoint. */}
-                            <span class="reunion__chapter-label reunion__chapter-label--full" data-split-hover>{`${chapterLabel} ${toRoman(ci + 1)}`}</span>
-                            <span class="reunion__chapter-label reunion__chapter-label--short" data-split-hover>{`${chapterShort} ${toRoman(ci + 1)}`}</span>
+                            <span class="reunion__chapter-label reunion__chapter-label--full" data-split-hover="words">{`${chapterLabel} ${toRoman(ci + 1)}`}</span>
+                            <span class="reunion__chapter-label reunion__chapter-label--short" data-split-hover="words">{`${chapterShort} ${toRoman(ci + 1)}`}</span>
                           </a>
                         </li>
                       ))}
@@ -158,7 +158,7 @@ const BARS_IDLE = (() => {
                         <polygon points="10,8 16,12 10,16" fill="currentColor"></polygon>
                       </svg>
                     </span>
-                    <span class="reunion__cta-text" data-cta-text>Conoce esta historia</span>
+                    <span class="reunion__cta-text" data-cta-text data-split-hover="words">Conoce esta historia</span>
                   </button>
                 </div>
               </div>
@@ -349,9 +349,6 @@ const BARS_IDLE = (() => {
       color: #fff;
     }
     .reunion__cta-text {
-      display: inline-block;
-    }
-    .reunion__cta-text span {
       display: inline-block;
     }
     /* Override the scroll-jacked sizing of the real Reunions section: in
@@ -1583,15 +1580,10 @@ const BARS_IDLE = (() => {
       // CTA "Conoce esta historia" — plays the currently selected person's
       // audio (same toggle behavior as the play disc).
       const cta = panel.querySelector<HTMLButtonElement>(".reunion__cta");
-      const ctaText = panel.querySelector<HTMLElement>("[data-cta-text]");
-      const ctaLabel = ctaText?.textContent || "Conoce esta historia";
+      // Its rollover is the shared split-hover cascade (data-split-hover
+      // on the label), like every other button on the site.
       cta?.addEventListener("click", () => {
         tooltipAudio?.click();
-      });
-      // Hover → typing reveal of the label (re-runs each time).
-      cta?.addEventListener("mouseenter", () => {
-        if (!ctaText) return;
-        typeText(ctaText, ctaLabel, { stagger: 0.025, duration: 0.28 });
       });
     });
 

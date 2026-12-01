@@ -22,7 +22,7 @@ const { subtitle, tagline, ctaSubmit, storiesGalleryLabel } = Astro.props;
       <p class="tagline">{tagline}</p>
       <div class="ctas">
         <button type="button" class="btn btn--primary" data-open-submit-modal>
-          {ctaSubmit}
+          <span data-split-hover="words">{ctaSubmit}</span>
         </button>
       </div>
     </div>
