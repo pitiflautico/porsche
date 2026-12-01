@@ -444,45 +444,14 @@ const BARS_IDLE = (() => {
       margin-bottom: 0.55rem;
       line-height: 0;
     }
+    .s5-tooltip__signature svg,
     .s5-tooltip__signature img {
       display: block;
       width: auto;
-      max-height: 32px;
-      /* Signature SVGs are black artwork; this re-colors them to brand. */
-      filter:
-        brightness(0)
-        invert(70%)
-        sepia(90%)
-        saturate(2500%)
-        hue-rotate(360deg)
-        brightness(105%)
-        contrast(102%);
-      /* "Drawn by hand" reveal — a horizontal mask sweeps left→right.
-         Mask is 200% wide so we can park it at +100% (nothing visible)
-         and animate to 0% (fully visible). */
-      -webkit-mask-image: linear-gradient(
-        to right,
-        #000 0%, #000 50%,
-        transparent 50%, transparent 100%
-      );
-              mask-image: linear-gradient(
-        to right,
-        #000 0%, #000 50%,
-        transparent 50%, transparent 100%
-      );
-      -webkit-mask-size: 200% 100%;
-              mask-size: 200% 100%;
-      -webkit-mask-repeat: no-repeat;
-              mask-repeat: no-repeat;
-      -webkit-mask-position: 100% 0;
-              mask-position: 100% 0;
-      transition:
-        -webkit-mask-position 1.8s cubic-bezier(0.22, 1, 0.36, 1),
-        mask-position 1.8s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .s5-tooltip__signature.is-drawing img {
-      -webkit-mask-position: 0% 0;
-              mask-position: 0% 0;
+      height: 32px;
+      max-width: 220px;
+      color: #fa9702;
+      overflow: visible;
     }
     .s5-tooltip__name {
       margin: 0 0 0.55rem;
@@ -710,6 +679,8 @@ const BARS_IDLE = (() => {
     } from "../../../scripts/gsap-text-random-blur";
     import { titleIn, titleHide, titleOut } from "../../../scripts/text-reveal";
     import { BlobTransition } from "../../../scripts/blob-transition";
+    import { drawSignature } from "../../../scripts/signature-draw";
+    const sigCancel = new WeakMap<HTMLElement, () => void>();
 
     // Unified blob transition (same shader, same colour) for every
     // handoff inside Reunions: slide-to-slide, AND the Gallery
@@ -1425,12 +1396,14 @@ const BARS_IDLE = (() => {
         }, 350);
       }
       if (sigEl) {
-        sigEl.classList.remove("is-drawing");
-        sigEl.innerHTML = person.signature
-          ? `<img src="${person.signature}" alt="${person.name}">`
-          : "";
+        // Traced like a pen (see signature-draw.ts), not a mask sweep.
+        sigCancel.get(sigEl)?.();
+        sigEl.innerHTML = "";
         if (person.signature) {
-          setTimeout(() => sigEl.classList.add("is-drawing"), 600);
+          sigCancel.set(
+            sigEl,
+            drawSignature(sigEl, person.signature, { delay: 0.6, alt: person.name }),
+          );
         }
       }
       el.classList.add("is-visible");
