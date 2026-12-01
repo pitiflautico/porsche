@@ -145,6 +145,7 @@ const country6 = t(locale, "quotes.6.country");
   import gsap from "gsap";
   import { ScrollTrigger } from "gsap/ScrollTrigger";
   import { SplitText } from "gsap/SplitText";
+  import { createCurvedImage } from "../../../scripts/curved-image";
 
   gsap.registerPlugin(ScrollTrigger, SplitText);
 
@@ -401,6 +402,18 @@ const country6 = t(locale, "quotes.6.country");
   // Each card has its own pair of speeds, so nothing moves in lockstep.
   function initImageCardEntrance() {
     const images = gsap.utils.toArray<HTMLElement>(".quote__image");
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const isNarrow = window.matchMedia("(max-width: 767px)").matches;
+    const CURVE_MAX = 0.85; // radians of arc at the start of the entrance
+    const INNER_DRIFT = 0.045; // ± fraction of the frame height
+    const proxy = (init: number, set: (v: number) => void) => {
+      let value = init;
+      set(init);
+      return {
+        get v() { return value; },
+        set v(next: number) { value = next; set(next); },
+      };
+    };
 
     // NOTE: do NOT set preserve-3d on the ancestor chain. Each image's
     // own transformPerspective renders its rotateX in 3D on its own; a
@@ -484,10 +497,46 @@ const country6 = t(locale, "quotes.6.country");
         },
       );
 
-      // (No internal-img translation parallax: it required oversizing
-      // the img, which broke quote__image--6 — that frame has no width
-      // /aspect in desktop and was falling back to the img's intrinsic
-      // size. The img now fills the frame exactly, matching the live.)
+      // Curved sheet + in-mask parallax. The photo is rebuilt as strips
+      // on a large cylinder (see curved-image.ts): it lands slightly bent
+      // and flattens in the same scrub as the tilt above, so the entrance
+      // reads fluid and 3D instead of a hard flat perspective. The
+      // original <img> stays (hidden) as the layout source, so frames
+      // that size from it (quote__image--6) are unaffected.
+      if (reduceMotion) return;
+      const curved = createCurvedImage(picture, { strips: isNarrow ? 6 : 10 });
+      if (!curved) return;
+      // Proxies with setters, not onUpdate: ScrollTrigger's refresh jumps
+      // a scrubbed tween to its scroll position with events suppressed,
+      // so an onUpdate-driven photo stays bent if the page loads (or
+      // restores) past the entrance. A setter runs on every render.
+      const bend = proxy(CURVE_MAX, (v) => curved.setCurve(v));
+      gsap.fromTo(bend, { v: CURVE_MAX }, {
+        v: 0,
+        ease: "sine.out",
+        scrollTrigger: {
+          trigger: triggerEl,
+          start: entStart,
+          end: entEnd,
+          scrub: 0.45,
+          invalidateOnRefresh: true,
+        },
+      });
+
+      // Inner parallax: the photo drifts vertically, gently, inside its
+      // frame for the whole time the block crosses the viewport.
+      const drift = proxy(-INNER_DRIFT, (v) => curved.setShift(v));
+      gsap.fromTo(drift, { v: -INNER_DRIFT }, {
+        v: INNER_DRIFT,
+        ease: "none",
+        scrollTrigger: {
+          trigger: triggerEl,
+          start: "top bottom",
+          end: "bottom top",
+          scrub: true,
+          invalidateOnRefresh: true,
+        },
+      });
     });
   }
 
