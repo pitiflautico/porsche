@@ -38,6 +38,8 @@ const FRAG = `
   precision highp float;
   uniform float uProgress;
   uniform vec3 uColor;
+  uniform vec3 uRim;
+  uniform float uRimOn;
   uniform vec2 uResolution;
   uniform float uTime;
   varying vec2 vUv;
@@ -96,11 +98,17 @@ const FRAG = `
     float hole = dist * 10.0 - (uProgress * 12.0) + 2.5;
 
     strength += hole;
-    strength = clamp(strength, 0.0, 1.0);
+
+    // Optional glowing rim: a thin band of uRim hugging the curtain's
+    // deformed edge on the revealed side (raw strength just below 0).
+    float rim = smoothstep(-0.35, 0.0, strength) * (1.0 - smoothstep(0.0, 0.45, strength));
+    rim *= uRimOn;
+
+    float a = clamp(strength, 0.0, 1.0);
 
     // strength 1.0 = curtain color (opaque), strength 0.0 = transparent
     // (the section behind the canvas shows through).
-    gl_FragColor = vec4(uColor, strength);
+    gl_FragColor = vec4(mix(uColor, uRim, rim), max(a, rim * 0.9));
   }
 `;
 
@@ -122,6 +130,9 @@ export class BlobTransition {
   private uResolution: WebGLUniformLocation | null;
   private uColor: WebGLUniformLocation | null;
   private uTime: WebGLUniformLocation | null;
+  private uRim: WebGLUniformLocation | null;
+  private uRimOn: WebGLUniformLocation | null;
+  private rim: [number, number, number] | null = null;
   private duration: number;
   private color: [number, number, number];
 
@@ -172,6 +183,8 @@ export class BlobTransition {
     this.uResolution = gl.getUniformLocation(program, "uResolution");
     this.uColor = gl.getUniformLocation(program, "uColor");
     this.uTime = gl.getUniformLocation(program, "uTime");
+    this.uRim = gl.getUniformLocation(program, "uRim");
+    this.uRimOn = gl.getUniformLocation(program, "uRimOn");
   }
 
   private resize(): void {
@@ -193,6 +206,9 @@ export class BlobTransition {
     gl.uniform2f(this.uResolution, this.canvas.width, this.canvas.height);
     gl.uniform1f(this.uTime, time);
     gl.uniform3f(this.uColor, this.color[0], this.color[1], this.color[2]);
+    const rim = this.rim ?? this.color;
+    gl.uniform3f(this.uRim, rim[0], rim[1], rim[2]);
+    gl.uniform1f(this.uRimOn, this.rim ? 1 : 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
@@ -201,15 +217,26 @@ export class BlobTransition {
     this.color = parseHexColor(hex);
   }
 
+  /** Colour of the band along the curtain's edge (null = no rim). */
+  setRim(hex: string | null): void {
+    this.rim = hex ? parseHexColor(hex) : null;
+  }
+
+  get durationMs(): number {
+    return this.duration;
+  }
+
   /**
    * 'out' = reveal: uProgress 0 → 1, the curtain dissolves from the
    *          center outward, exposing what's behind the canvas.
    * 'in'  = cover: uProgress 1 → 0, the curtain closes back over.
    * Easing is circ.inOut (same as pixelvault.fit).
    */
-  play(direction: BlobDirection = "out"): Promise<void> {
+  play(direction: BlobDirection = "out", startAt = 0): Promise<void> {
+    // startAt (0–1) skips the beginning of the curve: the circ ease spends
+    // its first stretch fully covered, which reads as dead black.
     return new Promise((resolve) => {
-      const start = performance.now();
+      const start = performance.now() - startAt * this.duration;
       const t0 = start / 1000;
       const ease = (t: number) =>
         t < 0.5

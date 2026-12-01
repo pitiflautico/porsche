@@ -22,6 +22,7 @@
 // getBoundingClientRect — robust against the Hero/Interlude pin
 // spacers, which make offsetTop unreliable.
 
+import gsap from "gsap";
 import { BlobTransition } from "./blob-transition";
 
 type ReunionsSlider = {
@@ -167,16 +168,101 @@ export function initSectionSlider() {
     }
 
     // ---- Mode transitions -------------------------------------------------
+    // SUBSTITUTE → Reunions, staged:
+    //   1. the last quote photo leaves like the hero video — its mask
+    //      shrinks (sides + bottom, top anchored) and it lifts out the top;
+    //   2. the car (Reunions' WebGL backdrop) is revealed by the organic
+    //      curtain, its deformed edge glowing orange;
+    //   3. the people rise in once the car is mostly open;
+    //   4. then the panel texts, whose titles assemble (revealPanelText).
+    const BRAND_ORANGE = "#fa9702";
+    async function quotesPhotoOut() {
+      const photo = document.querySelector<HTMLElement>("#testimonials .quote__image--6");
+      const fades = Array.from(
+        document.querySelectorAll<HTMLElement>("#testimonials .slogan, #testimonials .quote__text--6"),
+      );
+      if (!photo) return () => {};
+      const r = photo.getBoundingClientRect();
+      // the part of the photo that is on screen, as px insets of its box
+      const t = Math.max(0, -r.top);
+      const l = Math.max(0, -r.left);
+      const b = Math.max(0, r.bottom - innerHeight);
+      const rt = Math.max(0, r.right - innerWidth);
+      const visW = r.width - l - rt;
+      const visH = r.height - t - b;
+      gsap.to(fades, { autoAlpha: 0, duration: 0.35, ease: "power1.out" });
+      const tl = gsap.timeline();
+      tl.fromTo(
+        photo,
+        { clipPath: `inset(${t}px ${rt}px ${b}px ${l}px round 0px)` },
+        {
+          clipPath: `inset(${t}px ${rt + visW * 0.25}px ${b + visH * 0.5}px ${l + visW * 0.25}px round 18px)`,
+          duration: 0.65,
+          ease: "power2.inOut",
+        },
+        0,
+      ).to(photo, { marginTop: -innerHeight * 0.8, duration: 0.6, ease: "power3.in" }, 0.3);
+      await tl;
+      // restore once it is hidden behind Reunions (needed when coming back)
+      return () => {
+        gsap.set(photo, { clearProps: "clipPath,marginTop" });
+        gsap.set(fades, { clearProps: "opacity,visibility" });
+      };
+    }
+
     async function quotesToReunions() {
       animating = true; resetBar(); lockScroll(true);
       car = 0;
-      const swap = curtainSwap(() => {
-        setFlow("reunions");
-        showReunions(true);
-        slider.setSlideInstant(0);
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!blob || reduce) {
+        const swap = curtainSwap(() => {
+          setFlow("reunions");
+          showReunions(true);
+          slider.setSlideInstant(0);
+        });
+        scheduleTextReveal();
+        await swap;
+        mode = "reunions"; animating = false; cooldown = performance.now() + 300;
+        return;
+      }
+
+      const restorePhoto = await quotesPhotoOut();
+
+      // black curtain up (the screen is already empty), recompose below it
+      canvasEl!.style.opacity = "1";
+      blob.setProgress(0);
+      setFlow("reunions");
+      showReunions(true);
+      slider.setSlideInstant(0);
+      restorePhoto();
+
+      const people = reunionsEl!.querySelector<HTMLElement>(".s5-people-layers");
+      const panels = reunionsEl!.querySelector<HTMLElement>(".s5-panels");
+      if (people) gsap.set(people, { autoAlpha: 0 });
+      if (panels) gsap.set(panels, { autoAlpha: 0 });
+
+      const BLOB_SKIP = 0.25;
+      const D = (blob.durationMs / 1000) * (1 - BLOB_SKIP);
+      if (people) {
+        gsap.fromTo(
+          people,
+          { autoAlpha: 0, y: 40, filter: "blur(10px)" },
+          {
+            autoAlpha: 1, y: 0, filter: "blur(0px)",
+            duration: 1, ease: "power3.out", delay: D * 0.5,
+            clearProps: "opacity,visibility,transform,filter",
+          },
+        );
+      }
+      gsap.delayedCall(D * 0.8, () => {
+        if (panels) gsap.set(panels, { clearProps: "opacity,visibility" });
+        slider.revealPanelText?.();
       });
-      scheduleTextReveal();
-      await swap;
+
+      blob.setRim(BRAND_ORANGE);
+      await blob.play("out", BLOB_SKIP);
+      blob.setRim(null);
+      canvasEl!.style.opacity = "0";
       mode = "reunions"; animating = false; cooldown = performance.now() + 300;
     }
     async function reunionsToQuotes() {
