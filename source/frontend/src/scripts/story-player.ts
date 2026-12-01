@@ -8,15 +8,23 @@
 //      the film carries on with sound (no cut, no reload)
 //
 // One player element is shared by every reunion panel; each CTA carries
-// its film's YouTube id in data-video. The YouTube embed is created on
-// the first hover and kept, so later hovers are instant. Touch devices
-// (no hover) skip moment 2: a tap grows the player straight from the
-// button.
+// its film's YouTube id (data-video) and a 4 s local clip cut from that
+// film (data-preview). The clip is what moves on hover — it starts at
+// once, unlike an embed. The YouTube embed loads muted behind it during
+// the hover; on click the clip keeps looping while the frame grows, then
+// dissolves into the film, which starts from the top with sound. Touch
+// devices (no hover) skip moment 2: a tap grows the player straight from
+// the button.
+//
+// The films are 2.4:1 inside a letterboxed 16:9, so the frame is 2.4:1
+// everywhere and the 16:9 embed is centred inside it: the bars fall
+// outside the frame and clip and film line up exactly.
 // ============================================
 
 import gsap from "gsap";
 
-const PREVIEW_W = 360;
+const PREVIEW_W = 400;
+const ASPECT = 2.4; // footage aspect (clip and film)
 const RADIUS = 10;
 
 function ytSrc(id: string) {
@@ -41,7 +49,7 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
   if (!root || !ctas.length) return;
   const frame = root.querySelector<HTMLElement>("[data-story-frame]")!;
   const media = root.querySelector<HTMLElement>("[data-story-media]")!;
-  const poster = root.querySelector<HTMLImageElement>("[data-story-poster]")!;
+  const clip = root.querySelector<HTMLVideoElement>("[data-story-clip]")!;
   const backdrop = root.querySelector<HTMLElement>("[data-story-backdrop]")!;
   const closeBtn = root.querySelector<HTMLElement>(".story-player__close");
 
@@ -60,10 +68,19 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
   const ytCommand = (func: string, args: unknown[] = []) =>
     iframe?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), "*");
 
-  function ensureVideo(id: string) {
+  let iframeReady = false;
+  function playClip(src: string | undefined) {
+    if (src && !clip.src.endsWith(src)) clip.src = src;
+    gsap.killTweensOf(clip);
+    gsap.set(clip, { opacity: 1 });
+    clip.play().catch(() => {});
+  }
+
+  function ensureVideo(id: string, previewSrc?: string) {
+    playClip(previewSrc);
     if (currentId === id && iframe) return;
     currentId = id;
-    poster.src = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+    iframeReady = false;
     iframe?.remove();
     iframe = document.createElement("iframe");
     iframe.src = ytSrc(id);
@@ -71,10 +88,9 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
     iframe.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
     iframe.setAttribute("allowfullscreen", "");
     iframe.className = "story-player__iframe";
-    iframe.style.opacity = "0";
+    // loads (muted) under the clip; it only shows once the player opens
     iframe.addEventListener("load", () => {
-      // the poster stays up while YouTube shows its start-up title card
-      gsap.to(iframe, { opacity: 1, duration: 0.6, delay: 2.2 });
+      iframeReady = true;
     });
     media.appendChild(iframe);
   }
@@ -84,7 +100,7 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
   function previewRect() {
     const b = btnRect();
     const w = Math.max(PREVIEW_W, b.width);
-    const h = (w * 9) / 16;
+    const h = w / ASPECT;
     // grows upward from the button, aligned to its left edge, kept on screen
     const left = Math.min(Math.max(16, b.left), innerWidth - w - 16);
     const top = Math.max(16, b.bottom - h);
@@ -93,8 +109,8 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
   function openRect() {
     const maxW = innerWidth * 0.86;
     const maxH = innerHeight * 0.8;
-    const w = Math.min(maxW, (maxH * 16) / 9);
-    const h = (w * 9) / 16;
+    const w = Math.min(maxW, maxH * ASPECT);
+    const h = w / ASPECT;
     return { left: (innerWidth - w) / 2, top: (innerHeight - h) / 2, width: w, height: h };
   }
   const place = (r: { left: number; top: number; width: number; height: number }) => ({
@@ -112,7 +128,7 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
     if (state === "open") return;
     if (state === "preview" && owner === cta) return;
     owner = cta;
-    ensureVideo(id);
+    ensureVideo(id, cta.dataset.preview);
     state = "preview";
     root.classList.add("is-preview");
     root.classList.remove("is-open");
@@ -152,6 +168,7 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
       onComplete: () => {
         root.classList.remove("is-preview");
         frame.dataset.placed = "";
+        clip.pause();
       },
     });
   }
@@ -163,7 +180,7 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
     if (state !== "preview" || owner !== cta) {
       // touch / keyboard: grow straight from the button
       owner = cta;
-      ensureVideo(id);
+      ensureVideo(id, cta.dataset.preview);
       gsap.set(root, { autoAlpha: 1 });
       gsap.set(frame, { ...place(btnRect()), borderRadius: 8 });
       gsap.set(cta, { autoAlpha: 0 });
@@ -176,25 +193,54 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
     (window as any).lenis?.stop?.();
     gsap.killTweensOf([frame, backdrop]);
     gsap.to(backdrop, { autoAlpha: 1, duration: 0.6, ease: "power2.out" });
+    const session = ++openSession;
     gsap.to(frame, {
       ...place(openRect()),
       borderRadius: 4,
       duration: reduce ? 0 : 1.05,
       ease: "expo.inOut",
+      onComplete: () => handOverToFilm(session),
     });
-    // same film, now with sound, from the start
-    ytCommand("seekTo", [0, true]);
-    ytCommand("unMute");
-    ytCommand("setVolume", [100]);
-    ytCommand("playVideo");
     window.setTimeout(() => closeBtn?.focus({ preventScroll: true }), 400);
+  }
+
+  // The clip keeps looping while the frame grows; once the embed is
+  // ready, the film starts from the top with sound and the clip
+  // dissolves into it.
+  let openSession = 0;
+  function handOverToFilm(session: number) {
+    const started = performance.now();
+    const go = () => {
+      if (session !== openSession || state !== "open") return;
+      if (!iframeReady && performance.now() - started < 8000) {
+        window.setTimeout(go, 150);
+        return;
+      }
+      ytCommand("seekTo", [0, true]);
+      ytCommand("unMute");
+      ytCommand("setVolume", [100]);
+      ytCommand("playVideo");
+      gsap.to(clip, {
+        opacity: 0,
+        duration: 0.7,
+        delay: 0.45,
+        ease: "power1.inOut",
+        onComplete: () => {
+          if (session === openSession) clip.pause();
+        },
+      });
+    };
+    go();
   }
 
   function close() {
     if (state !== "open" || !owner) return;
     const cta = owner;
     state = "idle";
+    openSession++;
     ytCommand("mute");
+    // the clip comes back over the film so the frame shrinks in motion
+    playClip(cta.dataset.preview);
     root.setAttribute("aria-hidden", "true");
     document.body.classList.remove("is-dialog-open");
     (window as any).lenis?.start?.();
@@ -214,6 +260,7 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
         root.classList.remove("is-open");
         frame.dataset.placed = "";
         ytCommand("pauseVideo");
+        clip.pause();
         cta.focus({ preventScroll: true });
       },
     });
