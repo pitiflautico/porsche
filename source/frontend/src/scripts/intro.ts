@@ -25,6 +25,27 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
+// cubic-bezier(0.65, 0, 0.12, 1): gentle start, long soft landing.
+function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const sx = (t: number) => ((ax * t + bx) * t + cx) * t;
+  const sy = (t: number) => ((ay * t + by) * t + cy) * t;
+  const dsx = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
+  return (x: number) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 8; i++) {
+      const d = dsx(t);
+      if (Math.abs(d) < 1e-6) break;
+      t -= (sx(t) - x) / d;
+    }
+    return sy(clamp(t));
+  };
+}
+const easeLogoTravel = cubicBezier(0.65, 0, 0.12, 1);
+
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
@@ -47,9 +68,8 @@ function runIntro() {
   const brandImg = intro.querySelector<HTMLElement>(".intro__brand-img");
   const curtainTop = intro.querySelector<HTMLElement>(".intro__curtain--top");
   const curtainBot = intro.querySelector<HTMLElement>(".intro__curtain--bottom");
-  const edges = intro.querySelectorAll<HTMLElement>(".intro__curtain-edge");
 
-  if (!brand || !brandImg || !curtainTop || !curtainBot || edges.length === 0) {
+  if (!brand || !brandImg || !curtainTop || !curtainBot) {
     intro.remove();
     window.dispatchEvent(new CustomEvent("intro:complete"));
     return;
@@ -65,10 +85,6 @@ function runIntro() {
   setImp(brand, "transform", "translate(-50%, -50%) scale(0.15)");
   setImp(brandImg, "mask-size", "8% 100%");
   setImp(brandImg, "-webkit-mask-size", "8% 100%");
-  edges.forEach((edge) => {
-    setImp(edge, "width", "0%");
-    setImp(edge, "opacity", "0");
-  });
 
   const GROW_MS = 1200;
   const SCALE_FROM = 0.15;
@@ -95,28 +111,10 @@ function runIntro() {
     if (t < 1) {
       requestAnimationFrame(growFrame);
     } else {
-      // Wait for EVERYTHING to be ready BEFORE the lines + curtains run.
-      // The lines reveal is the user-visible "loaded" cue, so it must
-      // never play while assets/textures/scripts are still warming up.
-      setTimeout(() => waitForFullReady(runEdgeReveal), 100);
+      // Wait for EVERYTHING to be ready BEFORE the curtains open, so the
+      // reveal never lands on half-loaded assets/textures/scripts.
+      setTimeout(() => waitForFullReady(runOpenCurtains), 100);
     }
-  }
-
-  // PHASE 2 — Edges (one in each curtain) grow from center to both sides (0.7s)
-  function runEdgeReveal() {
-    const LINE_MS = 700;
-    const t0 = performance.now();
-    edges.forEach((edge) => setImp(edge, "opacity", "1"));
-
-    function lineFrame(now: number) {
-      const t = clamp((now - t0) / LINE_MS);
-      const e = easeInOutCubic(t);
-      const w = (100 * e).toFixed(2) + "%";
-      edges.forEach((edge) => setImp(edge, "width", w));
-      if (t < 1) requestAnimationFrame(lineFrame);
-      else runOpenCurtains();
-    }
-    requestAnimationFrame(lineFrame);
   }
 
   // PHASE 2b — real preloader. Don't open the curtains until everything
@@ -252,8 +250,16 @@ function runIntro() {
     const introBg = intro!.querySelector<HTMLElement>(".intro__bg");
     if (introBg) setImp(introBg, "opacity", "0");
 
+    // Target the header logo that is actually rendered at this breakpoint:
+    // the wordmark (direct <img>) on desktop, the crest (<picture> img) on
+    // mobile. Picking a hidden one (0×0) made the logo fly to a fallback
+    // size and then visibly "jump" when the real header logo faded in.
     const navLogo =
-      document.querySelector<HTMLElement>("header.nav .nav__logo img:last-child") ||
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          "header.nav .nav__logo > img, header.nav .nav__logo picture img",
+        ),
+      ).find((el) => el.getBoundingClientRect().width > 1) ||
       document.querySelector<HTMLElement>("header.nav .nav__logo");
     const brandRect = brand!.getBoundingClientRect();
     const navRect = navLogo ? navLogo.getBoundingClientRect() : null;
@@ -267,11 +273,11 @@ function runIntro() {
     const dx = endCX - startCX;
     const dy = endCY - startCY;
 
-    const curtainTravelPx = window.innerHeight * 0.5;
-    const logoVerticalPx = Math.abs(dy);
     const OPEN_MS = 1500;
+    // The logo travels straight to its final header size and settles with
+    // a long ease-out tail, so it never brakes abruptly on arrival.
     const brandMoveStart = 0;
-    const brandMoveEnd = OPEN_MS * Math.min(1, logoVerticalPx / curtainTravelPx);
+    const brandMoveEnd = 1700;
     const clipStart = 0;
     const clipDuration = OPEN_MS;
 
@@ -295,7 +301,7 @@ function runIntro() {
 
       if (el >= brandMoveStart) {
         const bp = clamp((el - brandMoveStart) / (brandMoveEnd - brandMoveStart));
-        const bEase = easeInOutCubic(bp);
+        const bEase = easeLogoTravel(bp);
         const sc = 1 + (endScale - 1) * bEase;
         setImp(
           brand!,
@@ -309,18 +315,9 @@ function runIntro() {
         const cE = easeInOutCubic(cp);
         setImp(curtainTop!, "transform", `translateY(${(-100 * cE).toFixed(2)}%)`);
         setImp(curtainBot!, "transform", `translateY(${(100 * cE).toFixed(2)}%)`);
-
-        // Edges fade out near the end so they never touch header/footer
-        const EDGE_FADE_START = 0.55;
-        const EDGE_FADE_END = 0.9;
-        let edgeOp = 1;
-        if (cE >= EDGE_FADE_END) edgeOp = 0;
-        else if (cE > EDGE_FADE_START)
-          edgeOp = 1 - (cE - EDGE_FADE_START) / (EDGE_FADE_END - EDGE_FADE_START);
-        edges.forEach((edge) => setImp(edge, "opacity", edgeOp.toFixed(3)));
       }
 
-      if (el < clipDuration + 100) {
+      if (el < Math.max(clipDuration, brandMoveEnd) + 100) {
         requestAnimationFrame(exitFrame);
       } else if (!finished) {
         finished = true;

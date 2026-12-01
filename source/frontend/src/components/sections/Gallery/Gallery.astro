@@ -145,18 +145,26 @@ if (sanity) {
     // Initial state: only the first slide is visible.
     let currentIdx = 0;
     let isAnimating = false;
+    // Each slide is a full-bleed layer; the photo lives in its
+    // .image-placeholder, which is what moves / zooms (the <img> keeps its
+    // own centring transform). No slide is ever scaled: the old scaleX
+    // squash/stretch deformed the photos.
+    const photoOf = (s: HTMLElement) =>
+      s.querySelector<HTMLElement>(".image-placeholder") ?? s;
     slides.forEach((s, i) => {
       s.classList.toggle("is-active", i === 0);
-      // Make sure each slide starts at scaleX 1 with origin centered.
-      gsap.set(s, {
-        scaleX: i === 0 ? 1 : 0,
-        transformOrigin: "center center",
-      });
+      gsap.set(s, { clearProps: "transform,clipPath" });
     });
     // Show only the first slide's description.
     gsap.set(allTexts, { visibility: "hidden" });
     const firstDesc = slides[0].querySelector<HTMLElement>("p");
     if (firstDesc) gsap.set(firstDesc, { visibility: "visible" });
+
+    const DURATION = 1.25;
+    const EASE = "expo.inOut";
+    const PARALLAX_IN = 38; // % the incoming photo travels inside its mask
+    const PARALLAX_OUT = 22; // % the outgoing photo drifts the other way
+    const ZOOM_FROM = 1.18; // incoming photo settles from this scale to 1
 
     function goToSlide(newIdx: number, direction: "next" | "prev") {
       if (isAnimating) return;
@@ -166,70 +174,49 @@ if (sanity) {
       isAnimating = true;
       const outgoing = slides[currentIdx];
       const incoming = slides[newIdx];
+      const sign = direction === "next" ? 1 : -1;
 
-      // Direction defines which edges the slides collapse from / expand toward.
-      // next  → outgoing shrinks toward LEFT, incoming grows from RIGHT
-      // prev  → outgoing shrinks toward RIGHT, incoming grows from LEFT
-      const outgoingOrigin = direction === "next" ? "left center" : "right center";
-      const incomingOrigin = direction === "next" ? "right center" : "left center";
-
-      // Prepare incoming: visible behind/over outgoing, scaleX 0, anchored
-      // to the opposite edge so it expands "from the other side".
       incoming.classList.add("is-active");
       outgoing.classList.remove("is-active");
       outgoing.classList.add("is-previous");
-      gsap.set(incoming, {
-        scaleX: 0,
-        transformOrigin: incomingOrigin,
-      });
-      gsap.set(outgoing, {
-        transformOrigin: outgoingOrigin,
-      });
 
       // Toggle descriptions.
       gsap.set(allTexts, { visibility: "hidden" });
       const desc = incoming.querySelector<HTMLElement>("p");
       if (desc) gsap.set(desc, { visibility: "visible" });
 
+      // Incoming is revealed by a mask that opens from the side it enters
+      // (next → from the right edge, prev → from the left), while its
+      // photo slides in faster than the mask (horizontal parallax) and
+      // zooms out to rest. The outgoing photo is pushed the other way.
+      const hiddenClip =
+        sign > 0 ? "inset(0% 0% 0% 100%)" : "inset(0% 100% 0% 0%)";
+
       const tl = gsap.timeline({
+        defaults: { duration: DURATION, ease: EASE },
         onComplete: () => {
           outgoing.classList.remove("is-previous");
-          gsap.set(outgoing, {
-            scaleX: 0,
-            clearProps: "transformOrigin",
-          });
-          gsap.set(incoming, { clearProps: "transform,transformOrigin" });
+          gsap.set(photoOf(outgoing), { clearProps: "transform" });
+          gsap.set(incoming, { clearProps: "clipPath" });
+          gsap.set(photoOf(incoming), { clearProps: "transform" });
           currentIdx = newIdx;
           isAnimating = false;
         },
       });
 
-      // OUTGOING: scaleX 1 → 0 — softer in/out so it doesn't yank.
-      tl.to(
-        outgoing,
-        {
-          scaleX: 0,
-          duration: 0.7,
-          ease: "power2.inOut",
-        },
-        0,
-      );
-
-      // INCOMING: scaleX 0 → 1 with an ELASTIC out — gives a small "wave"
-      // ripple at the end (the slide overshoots, then settles in a couple
-      // of soft oscillations). amplitude 0.8 keeps it subtle; period 0.55
-      // makes the oscillation slow enough to read as a fluid ripple, not
-      // a snap-bounce.
       tl.fromTo(
         incoming,
-        { scaleX: 0 },
-        {
-          scaleX: 1,
-          duration: 1.15,
-          ease: "elastic.out(0.8, 0.55)",
-        },
-        0.15, // outgoing has begun collapsing before incoming starts to grow
-      );
+        { clipPath: hiddenClip },
+        { clipPath: "inset(0% 0% 0% 0%)" },
+        0,
+      )
+        .fromTo(
+          photoOf(incoming),
+          { xPercent: PARALLAX_IN * sign, scale: ZOOM_FROM },
+          { xPercent: 0, scale: 1 },
+          0,
+        )
+        .to(photoOf(outgoing), { xPercent: -PARALLAX_OUT * sign }, 0);
     }
 
     const gtw = window as GallTW;

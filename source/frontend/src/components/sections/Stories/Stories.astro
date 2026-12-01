@@ -22,7 +22,7 @@ const { subtitle, tagline, ctaSubmit, storiesGalleryLabel } = Astro.props;
       <p class="tagline">{tagline}</p>
       <div class="ctas">
         <button type="button" class="btn btn--primary" data-open-submit-modal>
-          {ctaSubmit}
+          <span data-split-hover="words">{ctaSubmit}</span>
         </button>
       </div>
     </div>
@@ -85,7 +85,39 @@ const { subtitle, tagline, ctaSubmit, storiesGalleryLabel } = Astro.props;
 </script>
 
 <script>
+  import gsap from "gsap";
   import { createElementParallax } from "../../../utils/parallaxUtils.js";
+  import {
+    revealWhenVisible,
+    titleIn,
+    titleHide,
+  } from "../../../scripts/text-reveal";
+
+  // "Crea tu Owners Reunion:" enters like the white titles; the tagline
+  // follows with the same effect and the CTA rises in last.
+  (function initStoriesTextReveal() {
+    const title = document.querySelector<HTMLElement>("#stories .stories__content .subtitle");
+    const tagline = document.querySelector<HTMLElement>("#stories .stories__content .tagline");
+    const cta = document.querySelector<HTMLElement>("#stories .stories__content .ctas");
+    titleHide(tagline);
+    if (cta) gsap.set(cta, { autoAlpha: 0, y: 24 });
+    revealWhenVisible(title, {
+      threshold: 0.6,
+      onShow: () => {
+        titleIn(tagline, { delay: 0.35, maxSpread: 0.5 });
+        if (cta) {
+          gsap.to(cta, { autoAlpha: 1, y: 0, duration: 0.8, ease: "power3.out", delay: 0.7 });
+        }
+      },
+      onHide: () => {
+        titleHide(tagline);
+        if (cta) {
+          gsap.killTweensOf(cta);
+          gsap.set(cta, { autoAlpha: 0, y: 24 });
+        }
+      },
+    });
+  })();
 
   // Parallax animation for the stories container
   createElementParallax("stories", ".stories__content", {

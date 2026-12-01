@@ -145,6 +145,7 @@ const country6 = t(locale, "quotes.6.country");
   import gsap from "gsap";
   import { ScrollTrigger } from "gsap/ScrollTrigger";
   import { SplitText } from "gsap/SplitText";
+  import { createCurvedImage } from "../../../scripts/curved-image";
 
   gsap.registerPlugin(ScrollTrigger, SplitText);
 
@@ -235,9 +236,33 @@ const country6 = t(locale, "quotes.6.country");
     // of the viewport (not 85% — at 85% the section is still hidden
     // behind the Interlude pin space, so the "THERE" entrance plays
     // off-screen and the user lands on already-finished text).
+    //
+    // Photo 1 sits on top of the slogan while the section lands, so a
+    // "top top" trigger played the whole entrance UNDER the photo and the
+    // user only ever saw a finished "THERE". Fire it instead when the
+    // photo's bottom edge uncovers the word's baseline, so the chars rise
+    // into view exactly as the photo slides off them. Layout offsets
+    // (not getBoundingClientRect) keep this free of the card's own
+    // entrance transforms at refresh time.
+    const firstPhoto = section.querySelector<HTMLElement>(".quote__image--1");
+    const layoutTop = (el: HTMLElement): number => {
+      let y = 0;
+      let node: HTMLElement | null = el;
+      while (node && node !== section) {
+        y += node.offsetTop;
+        node = node.offsetParent as HTMLElement | null;
+      }
+      return y;
+    };
     ScrollTrigger.create({
       trigger: section,
-      start: "top top",
+      start: () => {
+        if (!firstPhoto) return "top top";
+        const photoBottom = layoutTop(firstPhoto) + firstPhoto.offsetHeight;
+        const wordBaseline = window.innerHeight * 0.58;
+        return `top+=${Math.max(0, Math.round(photoBottom - wordBaseline))} top`;
+      },
+      invalidateOnRefresh: true,
       onEnter: () => showWord(0, true),
       onLeaveBack: () => {
         if (currentWord === 0) {
@@ -377,6 +402,18 @@ const country6 = t(locale, "quotes.6.country");
   // Each card has its own pair of speeds, so nothing moves in lockstep.
   function initImageCardEntrance() {
     const images = gsap.utils.toArray<HTMLElement>(".quote__image");
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const isNarrow = window.matchMedia("(max-width: 767px)").matches;
+    const CURVE_MAX = 0.85; // radians of arc at the start of the entrance
+    const INNER_DRIFT = 0.045; // ± fraction of the frame height
+    const proxy = (init: number, set: (v: number) => void) => {
+      let value = init;
+      set(init);
+      return {
+        get v() { return value; },
+        set v(next: number) { value = next; set(next); },
+      };
+    };
 
     // NOTE: do NOT set preserve-3d on the ancestor chain. Each image's
     // own transformPerspective renders its rotateX in 3D on its own; a
@@ -395,19 +432,26 @@ const country6 = t(locale, "quotes.6.country");
       // landed at 100% (image already flat). .quote is position:relative
       // with min-height:100vh, so its bounding rect matches the visible
       // viewport position.
-      let triggerEl = picture.closest<HTMLElement>(".quote") ?? picture;
-      let entStart = "top 99%";
-      let entEnd = "top 80%";
-      // Overlapping pair: settle image 4 on the SAME block as image 3 (a
-      // touch later), so both land almost together and then coexist —
-      // flat, drifting against each other — for the whole overlap, which
-      // is where their parallax reads.
-      if (picture.classList.contains("quote__image--4")) {
-        triggerEl =
-          document.getElementById("quote-block-2") ?? triggerEl;
-        entStart = "top 86%";
-        entEnd = "top 66%";
-      }
+      const triggerEl = picture.closest<HTMLElement>(".quote") ?? picture;
+      // Pictures that sit well below their block's top (the overlapping
+      // pair 3 & 4, which also carry frame parallax) used to finish their
+      // entrance — tilt AND curve — while still below the fold. Offset
+      // the trigger by the picture's own layout position inside the
+      // block (offsetTop chain: immune to the entrance/parallax
+      // transforms), so every photo is seen curving in, then flattens,
+      // then its parallax takes over.
+      const docTop = (el: HTMLElement): number => {
+        let y = 0;
+        let node: HTMLElement | null = el;
+        while (node) {
+          y += node.offsetTop;
+          node = node.offsetParent as HTMLElement | null;
+        }
+        return y;
+      };
+      // absolute scroll positions: picture top at 99% of the viewport → 72%
+      const entStart = () => Math.max(0, docTop(picture) - innerHeight * 0.99);
+      const entEnd = () => Math.max(1, docTop(picture) - innerHeight * 0.72);
 
       // True unroll: clip-path masks the image from the top down (so
       // the bottom edge appears first, then the rest "rolls out"), plus
@@ -460,10 +504,46 @@ const country6 = t(locale, "quotes.6.country");
         },
       );
 
-      // (No internal-img translation parallax: it required oversizing
-      // the img, which broke quote__image--6 — that frame has no width
-      // /aspect in desktop and was falling back to the img's intrinsic
-      // size. The img now fills the frame exactly, matching the live.)
+      // Curved sheet + in-mask parallax. The photo is rebuilt as strips
+      // on a large cylinder (see curved-image.ts): it lands slightly bent
+      // and flattens in the same scrub as the tilt above, so the entrance
+      // reads fluid and 3D instead of a hard flat perspective. The
+      // original <img> stays (hidden) as the layout source, so frames
+      // that size from it (quote__image--6) are unaffected.
+      if (reduceMotion) return;
+      const curved = createCurvedImage(picture, { strips: isNarrow ? 6 : 10 });
+      if (!curved) return;
+      // Proxies with setters, not onUpdate: ScrollTrigger's refresh jumps
+      // a scrubbed tween to its scroll position with events suppressed,
+      // so an onUpdate-driven photo stays bent if the page loads (or
+      // restores) past the entrance. A setter runs on every render.
+      const bend = proxy(CURVE_MAX, (v) => curved.setCurve(v));
+      gsap.fromTo(bend, { v: CURVE_MAX }, {
+        v: 0,
+        ease: "sine.out",
+        scrollTrigger: {
+          trigger: triggerEl,
+          start: entStart,
+          end: entEnd,
+          scrub: 0.45,
+          invalidateOnRefresh: true,
+        },
+      });
+
+      // Inner parallax: the photo drifts vertically, gently, inside its
+      // frame for the whole time the block crosses the viewport.
+      const drift = proxy(-INNER_DRIFT, (v) => curved.setShift(v));
+      gsap.fromTo(drift, { v: -INNER_DRIFT }, {
+        v: INNER_DRIFT,
+        ease: "none",
+        scrollTrigger: {
+          trigger: triggerEl,
+          start: "top bottom",
+          end: "bottom top",
+          scrub: true,
+          invalidateOnRefresh: true,
+        },
+      });
     });
   }
 

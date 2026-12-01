@@ -10,6 +10,7 @@ import { sanity } from "../../../lib/sanity";
 import { GALLERY_PHOTOS_QUERY, type GalleryPhoto } from "../../../lib/sanity-queries";
 import Gallery from "../Gallery/Gallery.astro";
 import { t, type Locale } from "../../../i18n/utils";
+import CloseButton from "../../CloseButton/CloseButton.astro";
 
 interface Props {
   locale?: Locale;
@@ -141,8 +142,8 @@ const BARS_IDLE = (() => {
                                 cascade-swap animation as the menu items
                                 in the header. Long/short variants are
                                 still toggled by CSS at the breakpoint. */}
-                            <span class="reunion__chapter-label reunion__chapter-label--full" data-split-hover>{`${chapterLabel} ${toRoman(ci + 1)}`}</span>
-                            <span class="reunion__chapter-label reunion__chapter-label--short" data-split-hover>{`${chapterShort} ${toRoman(ci + 1)}`}</span>
+                            <span class="reunion__chapter-label reunion__chapter-label--full" data-split-hover="words">{`${chapterLabel} ${toRoman(ci + 1)}`}</span>
+                            <span class="reunion__chapter-label reunion__chapter-label--short" data-split-hover="words">{`${chapterShort} ${toRoman(ci + 1)}`}</span>
                           </a>
                         </li>
                       ))}
@@ -152,13 +153,13 @@ const BARS_IDLE = (() => {
                 </div>
 
                 <div class="ctas">
-                  <button type="button" class="btn btn--primary reunion__cta is-visible">
+                  <button type="button" class="btn btn--primary reunion__cta is-visible" data-video={r.video[L]} data-preview={`/videos/stories/${r.id}.mp4`} aria-haspopup="dialog">
                     <span class="reunion__cta-icon" aria-hidden="true">
                       <svg width="1.2em" height="1.2em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:block;margin:auto;" stroke-linecap="round" stroke-linejoin="round">
                         <polygon points="10,8 16,12 10,16" fill="currentColor"></polygon>
                       </svg>
                     </span>
-                    <span class="reunion__cta-text" data-cta-text>Conoce esta historia</span>
+                    <span class="reunion__cta-text" data-cta-text data-split-hover="words">Conoce esta historia</span>
                   </button>
                 </div>
               </div>
@@ -283,7 +284,99 @@ const BARS_IDLE = (() => {
     </div>
   </section>
 
+  {/* "Conoce esta historia" player — shared by every panel (see
+      story-player.ts). Outside the section: the section is a
+      transformed slider layer, which would break position: fixed. */}
+  <div class="story-player" data-story-player role="dialog" aria-modal="true" aria-hidden="true" aria-label="Video">
+    <div class="story-player__backdrop" data-story-backdrop></div>
+    <div class="story-player__frame" data-story-frame>
+      <div class="story-player__media" data-story-media></div>
+      <video class="story-player__clip" data-story-clip muted loop playsinline preload="none" aria-hidden="true"></video>
+    </div>
+    <CloseButton label={t(L, "nav.closeMenu")} class="story-player__close" />
+  </div>
+
   <style is:global>
+    /* "Conoce esta historia" player (story-player.ts). The frame's box is
+       animated in px by GSAP: button → preview card → full player. */
+    .story-player {
+      position: fixed;
+      inset: 0;
+      z-index: 1200;
+      pointer-events: none;
+      visibility: hidden;
+    }
+    .story-player__backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.88);
+      opacity: 0;
+      visibility: hidden;
+    }
+    .story-player__frame {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 0;
+      height: 0;
+      overflow: hidden;
+      background: #000;
+      border: 1px solid #fa9702;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      cursor: pointer;
+    }
+    .story-player.is-preview .story-player__frame,
+    .story-player.is-open .story-player__frame,
+    .story-player.is-open .story-player__backdrop,
+    .story-player.is-open .story-player__close {
+      pointer-events: auto;
+    }
+    .story-player.is-open .story-player__frame {
+      cursor: auto;
+      border-color: transparent;
+    }
+    .story-player__clip,
+    .story-player__media {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      object-fit: cover;
+    }
+    /* The embed is 16:9 with the film letterboxed at 2.4:1 inside it;
+       the frame is 2.4:1, so a full-width 16:9 iframe centred vertically
+       pushes the bars outside the frame. */
+    .story-player__iframe {
+      position: absolute;
+      left: 0;
+      top: 50%;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      height: auto;
+      border: 0;
+      transform: translateY(-50%);
+    }
+    /* In the preview the embed is just moving picture: no YouTube UI
+       reacting to the pointer, the click belongs to the frame. */
+    .story-player.is-preview .story-player__iframe {
+      pointer-events: none;
+    }
+    .story-player__clip {
+      pointer-events: none;
+    }
+    .story-player__close {
+      position: fixed;
+      top: 32px;
+      right: 40px;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+    .story-player.is-open .story-player__close {
+      opacity: 1;
+      transition-delay: 0.6s;
+    }
+
     /* Override the original reunions.scss sizing (height: 500vh,
        min-height: 3600px) — V2 lives in a single viewport. */
     /* Tall wrapper with sticky stage. Gallery section sits right after
@@ -349,9 +442,6 @@ const BARS_IDLE = (() => {
       color: #fff;
     }
     .reunion__cta-text {
-      display: inline-block;
-    }
-    .reunion__cta-text span {
       display: inline-block;
     }
     /* Override the scroll-jacked sizing of the real Reunions section: in
@@ -447,45 +537,14 @@ const BARS_IDLE = (() => {
       margin-bottom: 0.55rem;
       line-height: 0;
     }
+    .s5-tooltip__signature svg,
     .s5-tooltip__signature img {
       display: block;
       width: auto;
-      max-height: 32px;
-      /* Signature SVGs are black artwork; this re-colors them to brand. */
-      filter:
-        brightness(0)
-        invert(70%)
-        sepia(90%)
-        saturate(2500%)
-        hue-rotate(360deg)
-        brightness(105%)
-        contrast(102%);
-      /* "Drawn by hand" reveal — a horizontal mask sweeps left→right.
-         Mask is 200% wide so we can park it at +100% (nothing visible)
-         and animate to 0% (fully visible). */
-      -webkit-mask-image: linear-gradient(
-        to right,
-        #000 0%, #000 50%,
-        transparent 50%, transparent 100%
-      );
-              mask-image: linear-gradient(
-        to right,
-        #000 0%, #000 50%,
-        transparent 50%, transparent 100%
-      );
-      -webkit-mask-size: 200% 100%;
-              mask-size: 200% 100%;
-      -webkit-mask-repeat: no-repeat;
-              mask-repeat: no-repeat;
-      -webkit-mask-position: 100% 0;
-              mask-position: 100% 0;
-      transition:
-        -webkit-mask-position 1.8s cubic-bezier(0.22, 1, 0.36, 1),
-        mask-position 1.8s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .s5-tooltip__signature.is-drawing img {
-      -webkit-mask-position: 0% 0;
-              mask-position: 0% 0;
+      height: 32px;
+      max-width: 220px;
+      color: #fa9702;
+      overflow: visible;
     }
     .s5-tooltip__name {
       margin: 0 0 0.55rem;
@@ -711,7 +770,11 @@ const BARS_IDLE = (() => {
       animateTextRandomBlur,
       animateTextRandomBlurOut,
     } from "../../../scripts/gsap-text-random-blur";
+    import { titleIn, titleHide, titleOut } from "../../../scripts/text-reveal";
     import { BlobTransition } from "../../../scripts/blob-transition";
+    import { drawSignature } from "../../../scripts/signature-draw";
+    const sigCancel = new WeakMap<HTMLElement, () => void>();
+    import { initStoryPlayer } from "../../../scripts/story-player";
 
     // Unified blob transition (same shader, same colour) for every
     // handoff inside Reunions: slide-to-slide, AND the Gallery
@@ -999,10 +1062,44 @@ const BARS_IDLE = (() => {
 
     function whenImageReady(img: HTMLImageElement): Promise<HTMLImageElement> {
       if (img.complete && img.naturalWidth > 0) return Promise.resolve(img);
+      // already failed before we listened: "error" will not fire again
+      if (img.complete && img.src) return Promise.reject(new Error("image failed"));
       return new Promise((resolve, reject) => {
         img.addEventListener("load", () => resolve(img), { once: true });
         img.addEventListener("error", (e) => reject(e), { once: true });
       });
+    }
+
+    // Never let one image take the whole stage down: a remote image (the
+    // Sanity gallery photo) can fail CORS — typically because the browser
+    // reuses a cached copy fetched without CORS headers. Retry once with a
+    // cache-busting URL; if it still fails, that slot gets null and a
+    // black placeholder texture, and every other slide (the cars) renders.
+    async function loadForTexture(img: HTMLImageElement): Promise<HTMLImageElement | null> {
+      try {
+        return await whenImageReady(img);
+      } catch {
+        try {
+          const retry = new Image();
+          retry.crossOrigin = "anonymous";
+          const sep = img.src.includes("?") ? "&" : "?";
+          retry.src = `${img.src}${sep}cors=1`;
+          return await whenImageReady(retry);
+        } catch {
+          console.warn("[reunions] texture image failed:", img.src);
+          return null;
+        }
+      }
+    }
+
+    function makePlaceholderTexture(): WebGLTexture {
+      const tex = gl!.createTexture()!;
+      gl!.bindTexture(gl!.TEXTURE_2D, tex);
+      gl!.texImage2D(
+        gl!.TEXTURE_2D, 0, gl!.RGBA, 1, 1, 0, gl!.RGBA, gl!.UNSIGNED_BYTE,
+        new Uint8Array([0, 0, 0, 255]),
+      );
+      return tex;
     }
 
     const textures: WebGLTexture[] = new Array(imgEls.length);
@@ -1115,10 +1212,15 @@ const BARS_IDLE = (() => {
     // Boot
     // ──────────────────────────────────────────────────────────────────
     if (gl) {
-      Promise.all(imgEls.map(whenImageReady)).then((imgs) => {
+      Promise.all(imgEls.map(loadForTexture)).then((imgs) => {
         imgs.forEach((img, i) => {
-          textures[i] = makeTexture(img);
-          texSizes[i] = [img.naturalWidth, img.naturalHeight];
+          if (img) {
+            textures[i] = makeTexture(img);
+            texSizes[i] = [img.naturalWidth, img.naturalHeight];
+          } else {
+            textures[i] = makePlaceholderTexture();
+            texSizes[i] = [1, 1];
+          }
         });
         animFrom = 0;
         animTo = 0;
@@ -1427,12 +1529,14 @@ const BARS_IDLE = (() => {
         }, 350);
       }
       if (sigEl) {
-        sigEl.classList.remove("is-drawing");
-        sigEl.innerHTML = person.signature
-          ? `<img src="${person.signature}" alt="${person.name}">`
-          : "";
+        // Traced like a pen (see signature-draw.ts), not a mask sweep.
+        sigCancel.get(sigEl)?.();
+        sigEl.innerHTML = "";
         if (person.signature) {
-          setTimeout(() => sigEl.classList.add("is-drawing"), 600);
+          sigCancel.set(
+            sigEl,
+            drawSignature(sigEl, person.signature, { delay: 0.6, alt: person.name }),
+          );
         }
       }
       el.classList.add("is-visible");
@@ -1578,21 +1682,13 @@ const BARS_IDLE = (() => {
           if (group.length) updateTooltip(group);
         });
       });
-
-      // CTA "Conoce esta historia" — plays the currently selected person's
-      // audio (same toggle behavior as the play disc).
-      const cta = panel.querySelector<HTMLButtonElement>(".reunion__cta");
-      const ctaText = panel.querySelector<HTMLElement>("[data-cta-text]");
-      const ctaLabel = ctaText?.textContent || "Conoce esta historia";
-      cta?.addEventListener("click", () => {
-        tooltipAudio?.click();
-      });
-      // Hover → typing reveal of the label (re-runs each time).
-      cta?.addEventListener("mouseenter", () => {
-        if (!ctaText) return;
-        typeText(ctaText, ctaLabel, { stagger: 0.025, duration: 0.28 });
-      });
     });
+
+    // CTA "Conoce esta historia": hover → muted film preview grown out of
+    // the button, click → the same preview grows into the full player.
+    initStoryPlayer(
+      Array.from(document.querySelectorAll<HTMLElement>("#reunions .reunion__cta")),
+    );
 
     function goToStateForSlide(slideIdx: number) {
       // Jump to the first person of that slide.
@@ -1621,6 +1717,7 @@ const BARS_IDLE = (() => {
         opacity: 1,
         duration,
         stagger,
+        delay,
         ease: "power2.out",
       });
     }
@@ -1631,8 +1728,14 @@ const BARS_IDLE = (() => {
       // City, model and VIN all type in (like the section-2 lead),
       // staggered so they build one after another. `delay` lets the
       // caller hold the start until a covering curtain has opened.
+      // Section title + city enter like the white titles (masked line,
+      // chars rising curved → flat); model and VIN then type in.
+      titleIn(panel.querySelector<HTMLElement>(".reunion__data > .subtitle"), { delay });
+      titleIn(panel.querySelector<HTMLElement>(".reunion__location-country"), {
+        delay: delay + 0.2,
+        maxSpread: 0.45,
+      });
       const seq = [
-        panel.querySelector<HTMLElement>(".reunion__location-country"),
         panel.querySelector<HTMLElement>(".reunion__title"),
         panel.querySelector<HTMLElement>(".reunion__vin-number"),
       ];
@@ -1641,7 +1744,7 @@ const BARS_IDLE = (() => {
         typeText(el, el.textContent || "", {
           stagger: 0.018,
           duration: 0.22,
-          delay: delay + i * 0.06,
+          delay: delay + 0.45 + i * 0.06,
         });
       });
     }
@@ -1651,8 +1754,9 @@ const BARS_IDLE = (() => {
     function hidePanelText(slideIdx: number) {
       const panel = panels[slideIdx];
       if (!panel) return;
+      titleHide(panel.querySelector<HTMLElement>(".reunion__data > .subtitle"));
+      titleHide(panel.querySelector<HTMLElement>(".reunion__location-country"));
       const sels = [
-        ".reunion__location-country",
         ".reunion__title",
         ".reunion__vin-number",
       ];
@@ -1678,6 +1782,8 @@ const BARS_IDLE = (() => {
         panel.querySelector<HTMLElement>(".reunion__vin-number"),
       ].filter(Boolean) as HTMLElement[];
       targets.forEach((el) => animateTextRandomBlurOut(el, () => {}));
+      titleOut(panel.querySelector<HTMLElement>(".reunion__data > .subtitle"));
+      titleOut(panel.querySelector<HTMLElement>(".reunion__location-country"));
     }
 
     function goToState(idx: number) {

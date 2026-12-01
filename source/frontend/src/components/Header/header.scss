@@ -256,6 +256,12 @@ $nav-close-line-width: 24px;
     text-decoration: none;
     color: $color-text;
     line-height: 1;
+    // Mask for the open/close choreography: chars rise from under the
+    // link's own line. The padding/negative margin keep accents and the
+    // hover's bottom copy inside the visible box.
+    overflow: clip;
+    padding-block: 0.22em;
+    margin-block: -0.22em;
 
     &:hover {
       text-decoration: none;

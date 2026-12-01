@@ -26,8 +26,9 @@ const { title } = Astro.props;
 <script>
   import gsap from "gsap";
   import { ScrollTrigger } from "gsap/ScrollTrigger";
+  import { SplitText } from "gsap/SplitText";
   import { createParallaxAnimation } from "../../../utils/parallaxUtils.js";
-  gsap.registerPlugin(ScrollTrigger);
+  gsap.registerPlugin(ScrollTrigger, SplitText);
 
   const mobileMq = window.matchMedia("(max-width: 767px)");
   const videoContainer = document.querySelector<HTMLElement>(".hero__video");
@@ -123,53 +124,11 @@ const { title } = Astro.props;
   }
 
   // ──────────────────────────────────────────────────────────────────
-  // Interlude lead: split into chars for a scroll-driven typing reveal.
-  // Each char fades + slides in sequentially, driven by the same scrub.
+  // Interlude lead: hidden until initScrubTransition splits it into
+  // masked lines + chars (after `load`, so fonts are final and the line
+  // breaks are measured correctly).
   // ──────────────────────────────────────────────────────────────────
-  type CharSpan = HTMLSpanElement;
-  let leadChars: CharSpan[] = [];
-
-  if (leadEl) {
-    const html = leadEl.innerHTML;
-    const tmp = document.createElement("div");
-    tmp.innerHTML = html;
-
-    // Walk the tree, wrapping every visible character in its own span.
-    function wrapTextNodes(node: Node, out: HTMLElement) {
-      node.childNodes.forEach((child) => {
-        if (child.nodeType === Node.TEXT_NODE) {
-          const text = child.textContent || "";
-          for (const ch of text) {
-            const span = document.createElement("span");
-            span.className = "lead__char";
-            span.textContent = ch === " " ? " " : ch;
-            out.appendChild(span);
-          }
-        } else if (child.nodeType === Node.ELEMENT_NODE) {
-          const el = child as HTMLElement;
-          const clone = document.createElement(el.tagName);
-          for (const attr of Array.from(el.attributes)) {
-            clone.setAttribute(attr.name, attr.value);
-          }
-          out.appendChild(clone);
-          wrapTextNodes(el, clone);
-        }
-      });
-    }
-
-    const replacement = document.createElement("span");
-    replacement.className = "lead__inner";
-    wrapTextNodes(tmp, replacement);
-    leadEl.innerHTML = "";
-    leadEl.appendChild(replacement);
-    leadChars = Array.from(leadEl.querySelectorAll<HTMLSpanElement>(".lead__char"));
-
-    leadChars.forEach((ch) => {
-      ch.style.display = "inline-block";
-      ch.style.willChange = "transform, opacity";
-    });
-    gsap.set(leadChars, { opacity: 0, y: 20 });
-  }
+  if (leadEl) gsap.set(leadEl, { autoAlpha: 0 });
 
   // (Removed: fixed-position lead overlay clone. The typing now lives
   // entirely inside Section 2 — see the dedicated ScrollTrigger below.
@@ -246,25 +205,85 @@ const { title } = Astro.props;
     // types in, scroll-driven. The user scrolls, the chars build; the
     // section never overlaps with Section 3 because the pin holds the
     // viewport fully on Interlude until the typing is finished.
-    if (leadChars.length) {
-      const typeTl = gsap.timeline({
-        defaults: { ease: "none" },
-        scrollTrigger: {
-          trigger: "#interlude",
-          start: "top top",
-          // Enough scroll for the typing to feel deliberate; the pin
-          // also gives a beat of "finished sentence" before releasing.
-          end: "+=120%",
-          pin: true,
-          pinSpacing: true,
-          scrub: 1,
-          invalidateOnRefresh: true,
+    if (leadEl) {
+      // The pin owns the scroll range; the reveal timeline is driven by
+      // its progress (smoothed like scrub:1). A second ScrollTrigger on
+      // the pinned element measured its range off by the pin spacing and
+      // the sentence was ~70% built before the pin even started.
+      let revealTl: gsap.core.Timeline | null = null;
+      const pinST = ScrollTrigger.create({
+        trigger: "#interlude",
+        start: "top top",
+        // Enough scroll for the reveal to feel deliberate; the pin also
+        // gives a beat of "finished sentence" before releasing.
+        end: "+=120%",
+        pin: true,
+        pinSpacing: true,
+        invalidateOnRefresh: true,
+        onUpdate(self) {
+          if (!revealTl) return;
+          gsap.to(revealTl, {
+            progress: self.progress,
+            duration: 1,
+            ease: "power3.out",
+            overwrite: true,
+          });
         },
       });
-      const stagger = 0.75 / leadChars.length;
-      // Typing fills ~75% of the pinned scroll so there's a small "hold"
-      // window at the end with the full sentence visible before Section 3.
-      typeTl.to(leadChars, { opacity: 1, y: 0, duration: 0.08, stagger }, 0);
+
+      // Same language as the small quote paragraphs — blur + slight
+      // curvature (rotateZ) + fade from black — plus a mask on every
+      // line: chars rise from under their own baseline, so nothing is
+      // ever visible below the real line of the sentence.
+      // autoSplit re-measures the lines on resize/font swap; the scrubbed
+      // timeline returned from onSplit is rebuilt with them.
+      gsap.set(leadEl, { autoAlpha: 1 });
+      SplitText.create(leadEl, {
+        type: "lines,words,chars",
+        mask: "lines",
+        linesClass: "lead__line",
+        charsClass: "lead__char",
+        autoSplit: true,
+        onSplit(self) {
+          const chars = self.chars as HTMLElement[];
+          const lines = self.lines as HTMLElement[];
+          gsap.set(chars, {
+            yPercent: 110,
+            rotateZ: 6,
+            opacity: 0,
+            transformOrigin: "0% 100%",
+          });
+          gsap.set(lines, { filter: "blur(6px)" });
+
+          const tl = gsap.timeline({ paused: true, defaults: { ease: "none" } });
+          // The reveal fills ~75% of the pinned scroll so there's a
+          // short hold with the full sentence before Section 3.
+          const step = 0.75 / chars.length;
+          const charDur = 0.1;
+          tl.to(chars, {
+            yPercent: 0,
+            rotateZ: 0,
+            opacity: 1,
+            duration: charDur,
+            ease: "power2.out",
+            stagger: step,
+          }, 0);
+          // Each line clears its blur while its own chars land.
+          let seen = 0;
+          lines.forEach((line) => {
+            const n = line.querySelectorAll(".lead__char").length;
+            tl.to(line, {
+              filter: "blur(0px)",
+              duration: n * step + charDur,
+              ease: "power1.out",
+            }, seen * step);
+            seen += n;
+          });
+          tl.progress(pinST.progress);
+          revealTl = tl;
+          return tl;
+        },
+      });
     }
 
     ScrollTrigger.refresh();

@@ -75,7 +75,7 @@ const otherBase = localeBase(otherLocale);
     <div class="nav__right">
       {
         current !== "home" && (
-          <a href={`${base}/`} class="nav__link nav__link--home">
+          <a href={`${base}/`} class="nav__link nav__link--home" data-split-hover="words">
             {navHome}
           </a>
         )
@@ -230,6 +230,8 @@ const otherBase = localeBase(otherLocale);
     })();
   </script>
   <script>
+    import gsap from "gsap";
+
     (function () {
       const btn = document.getElementById("nav-menu-btn");
       const menu = document.getElementById("nav-side-menu");
@@ -243,7 +245,101 @@ const otherBase = localeBase(otherLocale);
 
       const header = document.querySelector<HTMLElement>("header");
 
+      // ── Item choreography ────────────────────────────────────────────
+      // Each item enters like the site's titles (chars rising out of the
+      // link's mask, curved → flat, blurred → sharp) while the item
+      // itself drifts in from the left; items start a beat apart, so the
+      // menu builds as a soft horizontal parallax instead of popping in.
+      // Closing plays the same language out (up), with a tiny offset
+      // between items, before the panel slides away.
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const links = () =>
+        Array.from(menu!.querySelectorAll<HTMLElement>(".nav-side__link"));
+      const unitsOf = (link: HTMLElement) => {
+        const icon = link.querySelector<HTMLElement>(".nav-side__email-icon");
+        const chars = Array.from(link.querySelectorAll<HTMLElement>(".split-char"));
+        return icon ? [icon, ...chars] : chars;
+      };
+      const ITEM_GAP_IN = 0.07;
+      const ITEM_GAP_OUT = 0.04;
+      let itemsTl: gsap.core.Timeline | null = null;
+      let closing = false;
+
+      function playItemsIn() {
+        itemsTl?.kill();
+        if (reduceMotion.matches) return;
+        itemsTl = gsap.timeline({ delay: 0.12 });
+        links().forEach((link, i) => {
+          const units = unitsOf(link);
+          const at = i * ITEM_GAP_IN;
+          itemsTl!.fromTo(
+            link,
+            { x: -56 },
+            { x: 0, duration: 1.2, ease: "expo.out", clearProps: "x" },
+            at,
+          );
+          itemsTl!.fromTo(
+            units,
+            {
+              yPercent: 115,
+              rotateX: -65,
+              transformPerspective: 900,
+              transformOrigin: "50% 100%",
+              filter: "blur(8px)",
+              opacity: 0,
+            },
+            {
+              yPercent: 0,
+              rotateX: 0,
+              filter: "blur(0px)",
+              opacity: 1,
+              duration: 0.9,
+              ease: "power3.out",
+              stagger: Math.min(0.035, 0.4 / Math.max(1, units.length)),
+              // hand transforms back to CSS so split-hover keeps working
+              clearProps: "transform,transformOrigin,filter,opacity",
+            },
+            at,
+          );
+        });
+      }
+
+      function playItemsOut(onPanelGo: () => void) {
+        itemsTl?.kill();
+        if (reduceMotion.matches) { onPanelGo(); return; }
+        itemsTl = gsap.timeline({
+          onComplete: () => {
+            gsap.set(links(), { clearProps: "x" });
+            links().forEach((l) => gsap.set(unitsOf(l), { clearProps: "transform,transformOrigin,filter,opacity" }));
+          },
+        });
+        const items = links();
+        items.forEach((link, i) => {
+          const units = unitsOf(link);
+          const at = i * ITEM_GAP_OUT;
+          itemsTl!.to(link, { x: 40, duration: 0.5, ease: "power2.in" }, at);
+          itemsTl!.to(
+            units,
+            {
+              yPercent: -110,
+              rotateX: 65,
+              transformPerspective: 900,
+              transformOrigin: "50% 100%",
+              filter: "blur(8px)",
+              opacity: 0,
+              duration: 0.42,
+              ease: "power2.in",
+              stagger: Math.min(0.02, 0.2 / Math.max(1, units.length)),
+            },
+            at,
+          );
+        });
+        // Let the panel start sliding while the last items finish leaving.
+        itemsTl.call(onPanelGo, [], 0.3 + (items.length - 1) * ITEM_GAP_OUT);
+      }
+
       function openMenu() {
+        closing = false;
         const scrollbarWidth = getScrollbarWidth();
         menu.classList.add("is-open");
         menu.setAttribute("aria-hidden", "false");
@@ -253,10 +349,17 @@ const otherBase = localeBase(otherLocale);
           document.body.style.paddingRight = scrollbarWidth + "px";
           if (header) header.style.paddingRight = scrollbarWidth + "px";
         }
+        playItemsIn();
       }
       function closeMenu() {
-        menu.classList.remove("is-open");
-        menu.setAttribute("aria-hidden", "true");
+        if (closing || !menu!.classList.contains("is-open")) return;
+        closing = true;
+        playItemsOut(finishClose);
+      }
+      function finishClose() {
+        closing = false;
+        menu!.classList.remove("is-open");
+        menu!.setAttribute("aria-hidden", "true");
         btn?.setAttribute("aria-expanded", "false");
         document.body.style.overflow = "";
         document.body.style.paddingRight = "";
