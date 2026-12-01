@@ -33,7 +33,9 @@ export function createCurvedImage(
   if (!img) return null;
 
   const N = Math.max(2, opts.strips ?? 10);
-  const overscan = opts.overscan ?? 1.14;
+  // generous: the drift plus the bend's perspective pull must never
+  // expose the frame's edge
+  const overscan = opts.overscan ?? 1.26;
   const cs = getComputedStyle(img);
 
   const stage = document.createElement("div");

@@ -432,19 +432,26 @@ const country6 = t(locale, "quotes.6.country");
       // landed at 100% (image already flat). .quote is position:relative
       // with min-height:100vh, so its bounding rect matches the visible
       // viewport position.
-      let triggerEl = picture.closest<HTMLElement>(".quote") ?? picture;
-      let entStart = "top 99%";
-      let entEnd = "top 80%";
-      // Overlapping pair: settle image 4 on the SAME block as image 3 (a
-      // touch later), so both land almost together and then coexist —
-      // flat, drifting against each other — for the whole overlap, which
-      // is where their parallax reads.
-      if (picture.classList.contains("quote__image--4")) {
-        triggerEl =
-          document.getElementById("quote-block-2") ?? triggerEl;
-        entStart = "top 86%";
-        entEnd = "top 66%";
-      }
+      const triggerEl = picture.closest<HTMLElement>(".quote") ?? picture;
+      // Pictures that sit well below their block's top (the overlapping
+      // pair 3 & 4, which also carry frame parallax) used to finish their
+      // entrance — tilt AND curve — while still below the fold. Offset
+      // the trigger by the picture's own layout position inside the
+      // block (offsetTop chain: immune to the entrance/parallax
+      // transforms), so every photo is seen curving in, then flattens,
+      // then its parallax takes over.
+      const docTop = (el: HTMLElement): number => {
+        let y = 0;
+        let node: HTMLElement | null = el;
+        while (node) {
+          y += node.offsetTop;
+          node = node.offsetParent as HTMLElement | null;
+        }
+        return y;
+      };
+      // absolute scroll positions: picture top at 99% of the viewport → 72%
+      const entStart = () => Math.max(0, docTop(picture) - innerHeight * 0.99);
+      const entEnd = () => Math.max(1, docTop(picture) - innerHeight * 0.72);
 
       // True unroll: clip-path masks the image from the top down (so
       // the bottom edge appears first, then the rest "rolls out"), plus
