@@ -41,22 +41,6 @@
     }
   }
 
-  // Edge line lives on the inner edge of each curtain. Pre-line is invisible,
-  // then both edges grow from the center outward simultaneously.
-  &__curtain-edge {
-    position: absolute;
-    left: 50%;
-    width: 0;
-    transform: translateX(-50%);
-    height: 1px;
-    background: #ffffff;
-    opacity: 0;
-    will-change: width, opacity;
-  }
-
-  &__curtain--top    .intro__curtain-edge { bottom: 0; }
-  &__curtain--bottom .intro__curtain-edge { top: 0; }
-
   &__brand {
     position: absolute;
     top: 50%;

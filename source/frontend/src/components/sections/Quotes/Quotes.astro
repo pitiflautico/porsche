@@ -235,9 +235,33 @@ const country6 = t(locale, "quotes.6.country");
     // of the viewport (not 85% — at 85% the section is still hidden
     // behind the Interlude pin space, so the "THERE" entrance plays
     // off-screen and the user lands on already-finished text).
+    //
+    // Photo 1 sits on top of the slogan while the section lands, so a
+    // "top top" trigger played the whole entrance UNDER the photo and the
+    // user only ever saw a finished "THERE". Fire it instead when the
+    // photo's bottom edge uncovers the word's baseline, so the chars rise
+    // into view exactly as the photo slides off them. Layout offsets
+    // (not getBoundingClientRect) keep this free of the card's own
+    // entrance transforms at refresh time.
+    const firstPhoto = section.querySelector<HTMLElement>(".quote__image--1");
+    const layoutTop = (el: HTMLElement): number => {
+      let y = 0;
+      let node: HTMLElement | null = el;
+      while (node && node !== section) {
+        y += node.offsetTop;
+        node = node.offsetParent as HTMLElement | null;
+      }
+      return y;
+    };
     ScrollTrigger.create({
       trigger: section,
-      start: "top top",
+      start: () => {
+        if (!firstPhoto) return "top top";
+        const photoBottom = layoutTop(firstPhoto) + firstPhoto.offsetHeight;
+        const wordBaseline = window.innerHeight * 0.58;
+        return `top+=${Math.max(0, Math.round(photoBottom - wordBaseline))} top`;
+      },
+      invalidateOnRefresh: true,
       onEnter: () => showWord(0, true),
       onLeaveBack: () => {
         if (currentWord === 0) {
