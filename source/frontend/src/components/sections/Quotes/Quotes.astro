@@ -404,8 +404,11 @@ const country6 = t(locale, "quotes.6.country");
     const images = gsap.utils.toArray<HTMLElement>(".quote__image");
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const isNarrow = window.matchMedia("(max-width: 767px)").matches;
-    const CURVE_MAX = 0.85; // radians of arc at the start of the entrance
-    const INNER_DRIFT = 0.045; // ± fraction of the frame height
+    // The client asked for a bend that READS (a flexible sheet) and for a
+    // slower photo inside its mask: the arc stays on after the photo has
+    // faded in (see curveEnd) and the inner drift is wider.
+    const CURVE_MAX = 1.25; // radians of arc at the start of the entrance
+    const INNER_DRIFT = 0.075; // ± fraction of the frame height
     const proxy = (init: number, set: (v: number) => void) => {
       let value = init;
       set(init);
@@ -449,9 +452,15 @@ const country6 = t(locale, "quotes.6.country");
         }
         return y;
       };
-      // absolute scroll positions: picture top at 99% of the viewport → 72%
-      const entStart = () => Math.max(0, docTop(picture) - innerHeight * 0.99);
-      const entEnd = () => Math.max(1, docTop(picture) - innerHeight * 0.72);
+      // absolute scroll positions: picture top at 99% of the viewport → 72%.
+      // The final, taller-than-the-screen photo used to land while only
+      // a strip of it was visible: it enters from 90% to 20% instead, so
+      // the whole entrance is seen.
+      const isFinal = picture.classList.contains("quote__image--6");
+      const [FROM, TO, CURVE_TO] = isFinal ? [0.9, 0.2, 0.2] : [0.99, 0.72, 0.45];
+      const entStart = () => Math.max(0, docTop(picture) - innerHeight * FROM);
+      const entEnd = () => Math.max(1, docTop(picture) - innerHeight * TO);
+      const curveEnd = () => Math.max(1, docTop(picture) - innerHeight * CURVE_TO);
 
       // True unroll: clip-path masks the image from the top down (so
       // the bottom edge appears first, then the rest "rolls out"), plus
@@ -511,20 +520,22 @@ const country6 = t(locale, "quotes.6.country");
       // original <img> stays (hidden) as the layout source, so frames
       // that size from it (quote__image--6) are unaffected.
       if (reduceMotion) return;
-      const curved = createCurvedImage(picture, { strips: isNarrow ? 6 : 10 });
+      const curved = createCurvedImage(picture, { strips: isNarrow ? 8 : 16 });
       if (!curved) return;
       // Proxies with setters, not onUpdate: ScrollTrigger's refresh jumps
       // a scrubbed tween to its scroll position with events suppressed,
       // so an onUpdate-driven photo stays bent if the page loads (or
       // restores) past the entrance. A setter runs on every render.
+      // sine.in: the sheet holds most of its bend while it rises into
+      // view and flattens as it settles.
       const bend = proxy(CURVE_MAX, (v) => curved.setCurve(v));
       gsap.fromTo(bend, { v: CURVE_MAX }, {
         v: 0,
-        ease: "sine.out",
+        ease: "sine.in",
         scrollTrigger: {
           trigger: triggerEl,
           start: entStart,
-          end: entEnd,
+          end: curveEnd,
           scrub: 0.45,
           invalidateOnRefresh: true,
         },

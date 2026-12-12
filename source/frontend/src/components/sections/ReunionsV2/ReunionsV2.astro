@@ -72,12 +72,16 @@ const BARS_IDLE = (() => {
       {/* WebGL canvas — renders the transition between any pair of slides. */}
       <canvas id="s5-canvas" class="s5-canvas" aria-hidden="true"></canvas>
 
-      {/* Hidden image elements for texture loading. The canvas reads from these. */}
+      {/* Hidden image elements for texture loading. The canvas reads from these.
+          data-defer-src: requested only once the intro has opened (see
+          defer-media.ts), so they don't compete with the hero video; the
+          cars (data-defer-first) before the rest of the deferred images. */}
       <div class="s5-img-pool" aria-hidden="true">
         {reunions.map((r, i) => (
           <img
             data-slide={i}
-            src={r.bgDesktop}
+            data-defer-first
+            data-defer-src={r.bgDesktop}
             alt=""
             crossorigin="anonymous"
             loading="eager"
@@ -87,7 +91,7 @@ const BARS_IDLE = (() => {
           <img
             data-slide="gallery"
             data-gallery-first
-            src={firstGalleryImage}
+            data-defer-src={firstGalleryImage}
             alt=""
             crossorigin="anonymous"
             loading="eager"
@@ -221,7 +225,7 @@ const BARS_IDLE = (() => {
                 class="s5-person-img"
                 data-person-index={pi}
                 data-chapter={p.chapter}
-                src={r.images[pi]}
+                data-defer-src={r.images[pi]}
                 alt={p.name}
                 draggable="false"
               />
@@ -763,6 +767,11 @@ const BARS_IDLE = (() => {
     import { drawSignature } from "../../../scripts/signature-draw";
     const sigCancel = new WeakMap<HTMLElement, () => void>();
     import { initStoryPlayer } from "../../../scripts/story-player";
+    import { loadDeferredMediaUnlessIntro } from "../../../scripts/defer-media";
+
+    // Its images are deferred (data-defer-src); on a page with an intro
+    // the intro starts them, on any other page this does.
+    loadDeferredMediaUnlessIntro();
 
     // Unified blob transition (same shader, same colour) for every
     // handoff inside Reunions: slide-to-slide, AND the Gallery
@@ -840,33 +849,49 @@ const BARS_IDLE = (() => {
       uniform sampler2D uTextureA;
       uniform sampler2D uTextureB;
       uniform float uRevealMode;     // 0 = normal A→B mix, 1 = reveal alpha
-      uniform float uSeed;           // randomises the ink-blot shape per run
+      uniform float uSeed;           // randomises the mask shape per run
+      uniform float uTime;           // drives the mask's turbulence
+      uniform vec3 uRim;             // colour of the mask's edge
       #define PI 3.1415926538
 
-      // Hash + value-noise + fbm for the organic ink-blot silhouette.
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-      }
-      float noise2D(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        float a = hash(i);
-        float b = hash(i + vec2(1.0, 0.0));
-        float c = hash(i + vec2(0.0, 1.0));
-        float d = hash(i + vec2(1.0, 1.0));
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-      }
-      float fbm(vec2 p) {
-        float v = 0.0;
-        float a = 0.5;
-        // 6 octaves for finer high-frequency detail → sharper tendrils.
-        for (int i = 0; i < 6; i++) {
-          v += a * noise2D(p);
-          p *= 2.13;
-          a *= 0.55;
-        }
-        return v;
+      // The same organic curtain as the section hand-offs
+      // (blob-transition.ts): 3D Perlin noise + a radial hole.
+      vec4 permute(vec4 x){ return mod(((x*34.0)+1.0)*x, 289.0); }
+      vec4 taylorInvSqrt(vec4 r){ return 1.79284291400159 - 0.85373472095314 * r; }
+      vec3 fade(vec3 t) { return t*t*t*(t*(t*6.0-15.0)+10.0); }
+      float cnoise(vec3 P) {
+        vec3 Pi0 = floor(P); vec3 Pi1 = Pi0 + vec3(1.0);
+        Pi0 = mod(Pi0, 289.0); Pi1 = mod(Pi1, 289.0);
+        vec3 Pf0 = fract(P); vec3 Pf1 = Pf0 - vec3(1.0);
+        vec4 ix = vec4(Pi0.x, Pi1.x, Pi0.x, Pi1.x);
+        vec4 iy = vec4(Pi0.yy, Pi1.yy);
+        vec4 iz0 = Pi0.zzzz; vec4 iz1 = Pi1.zzzz;
+        vec4 ixy = permute(permute(ix) + iy);
+        vec4 ixy0 = permute(ixy + iz0); vec4 ixy1 = permute(ixy + iz1);
+        vec4 gx0 = ixy0 / 7.0; vec4 gy0 = fract(floor(gx0) / 7.0) - 0.5;
+        gx0 = fract(gx0); vec4 gz0 = vec4(0.5) - abs(gx0) - abs(gy0);
+        vec4 sz0 = step(gz0, vec4(0.0));
+        gx0 -= sz0 * (step(0.0, gx0) - 0.5); gy0 -= sz0 * (step(0.0, gy0) - 0.5);
+        vec4 gx1 = ixy1 / 7.0; vec4 gy1 = fract(floor(gx1) / 7.0) - 0.5;
+        gx1 = fract(gx1); vec4 gz1 = vec4(0.5) - abs(gx1) - abs(gy1);
+        vec4 sz1 = step(gz1, vec4(0.0));
+        gx1 -= sz1 * (step(0.0, gx1) - 0.5); gy1 -= sz1 * (step(0.0, gy1) - 0.5);
+        vec3 g000 = vec3(gx0.x,gy0.x,gz0.x); vec3 g100 = vec3(gx0.y,gy0.y,gz0.y);
+        vec3 g010 = vec3(gx0.z,gy0.z,gz0.z); vec3 g110 = vec3(gx0.w,gy0.w,gz0.w);
+        vec3 g001 = vec3(gx1.x,gy1.x,gz1.x); vec3 g101 = vec3(gx1.y,gy1.y,gz1.y);
+        vec3 g011 = vec3(gx1.z,gy1.z,gz1.z); vec3 g111 = vec3(gx1.w,gy1.w,gz1.w);
+        vec4 norm0 = taylorInvSqrt(vec4(dot(g000, g000), dot(g010, g010), dot(g100, g100), dot(g110, g110)));
+        g000 *= norm0.x; g010 *= norm0.y; g100 *= norm0.z; g110 *= norm0.w;
+        vec4 norm1 = taylorInvSqrt(vec4(dot(g001, g001), dot(g011, g011), dot(g101, g101), dot(g111, g111)));
+        g001 *= norm1.x; g011 *= norm1.y; g101 *= norm1.z; g111 *= norm1.w;
+        float n000 = dot(g000, Pf0); float n100 = dot(g100, vec3(Pf1.x, Pf0.yz));
+        float n010 = dot(g010, vec3(Pf0.x, Pf1.y, Pf0.z)); float n110 = dot(g110, vec3(Pf1.xy, Pf0.z));
+        float n001 = dot(g001, vec3(Pf0.xy, Pf1.z)); float n101 = dot(g101, vec3(Pf1.x, Pf0.y, Pf1.z));
+        float n011 = dot(g011, vec3(Pf0.x, Pf1.yz)); float n111 = dot(g111, Pf1);
+        vec3 fade_xyz = fade(Pf0);
+        vec4 n_z = mix(vec4(n000, n100, n010, n110), vec4(n001, n101, n011, n111), fade_xyz.z);
+        vec2 n_yz = mix(n_z.xy, n_z.zw, fade_xyz.y);
+        return 2.2 * mix(n_yz.x, n_yz.y, fade_xyz.x);
       }
 
       // object-fit: cover — center-crops the texture so it fills the canvas
@@ -880,64 +905,19 @@ const BARS_IDLE = (() => {
         return (uv - 0.5) * scale + 0.5;
       }
 
-      float noise(vec2 point) {
-        float angle = atan(point.y, point.x) + uProgress * PI;
-        float w0 = (cos(angle) + 1.0) / 2.0;
-        float w1 = (sin(2.0 * angle) + 1.0) / 2.0;
-        float w2 = (cos(3.0 * angle) + 1.0) / 2.0;
-        return (w0 + w1 + w2) / 3.0;
-      }
-
-      float softMax(float a, float b, float k) {
-        return log(exp(k * a) + exp(k * b)) / k;
-      }
-      float softMin(float a, float b, float k) {
-        return -softMax(-a, -b, k);
-      }
-
-      float circleSDF(vec2 pos, float rad) {
-        float a = sin(uProgress * 0.2) * 0.25;
-        float amt = 0.5 + a;
-        float c = length(pos);
-        c += noise(pos) * rad * amt;
-        return c;
-      }
-
-      float radialCircles(vec2 p, float o, float count) {
-        vec2 offset = vec2(o, o);
-        float angle = (2.0 * PI) / count;
-        float s = floor(atan(p.y, p.x) / angle + 0.5);
-        float an = angle * s;
-        vec2 q = vec2(offset.x * cos(an), offset.y * sin(an));
-        return circleSDF(p - q, 15.0);
-      }
-
       void main() {
-        // Ink-blot mask. Starts as a small jagged speck at the center,
-        // grows accelerating (ease-IN, "gana velocidad") and its
-        // silhouette is randomised each time via uSeed + fbm so no two
-        // transitions look the same. Sharpening pushes the noise to its
-        // extremes → spiky, vertex-y tendrils instead of soft blobs.
-        vec2 p = (vUv - 0.5) * uSize;
-        float dist = length(p);
-
-        // High-frequency fbm for finer detail; centered at 0 then
-        // sharpened so peaks/valleys are exaggerated.
-        float n = fbm(vUv * 5.5 + vec2(uSeed, uSeed * 0.73)) - 0.5;
-        n = sign(n) * pow(abs(n) * 2.0, 1.4);
-        // Falloff so the very center stays small and the spikes only
-        // bloom out at mid distance — gives the tendril/tail look.
-        float falloff = smoothstep(0.0, length(uSize) * 0.4, dist);
-        dist += n * length(uSize) * 0.95 * falloff;
-
-        // Ease-IN on the radius (accelerating expansion) — sharper
-        // curve so the blot starts slower and snaps forward harder.
-        float t = pow(uProgress, 3.2);
-        // Overshoot generously so the spiky silhouette still covers
-        // the corners by the end.
-        float maxRad = length(uSize) * 0.8;
-        float rad = t * maxRad;
-        float circle = step(dist, rad);
+        // The organic curtain (as in blob-transition.ts): turbulent
+        // noise + a radial hole that uProgress opens from the centre.
+        // circle = 1 where the incoming car shows.
+        vec2 aspectUv = vUv;
+        aspectUv.x *= uSize.x / uSize.y;
+        float z = uSeed * 0.01;
+        vec2 displacedUv = aspectUv + cnoise(vec3(aspectUv * 3.0, z + uTime * 0.1));
+        float strength = cnoise(vec3(displacedUv * 3.0, z + uTime * 0.2));
+        strength += distance(vUv, vec2(0.5)) * 10.0 - (uProgress * 12.0) + 2.5;
+        float circle = 1.0 - clamp(strength, 0.0, 1.0);
+        // orange band hugging the deformed edge, on the incoming side
+        float rim = smoothstep(-0.35, 0.0, strength) * (1.0 - smoothstep(0.0, 0.45, strength));
 
         // Pure zoom-IN on both layers (scale is always <= 1 so the
         // sampling stays INSIDE the texture — we never read outside
@@ -960,6 +940,9 @@ const BARS_IDLE = (() => {
         // whatever is BEHIND the canvas (the real Gallery section) shows
         // through directly. No copy-image trick.
         vec3 rgb = mix(mix(a.rgb, b.rgb, circle), a.rgb, uRevealMode);
+        // no edge at rest (progress 0 or 1): the band only exists mid-way
+        float edge = rim * step(0.001, uProgress) * step(uProgress, 0.999);
+        rgb = mix(rgb, uRim, edge * 0.9);
         float alpha = mix(1.0, 1.0 - circle, uRevealMode);
         gl_FragColor = vec4(rgb, alpha);
       }
@@ -992,6 +975,8 @@ const BARS_IDLE = (() => {
     let uTextureB: WebGLUniformLocation | null = null;
     let uRevealMode: WebGLUniformLocation | null = null;
     let uSeed: WebGLUniformLocation | null = null;
+    let uTime: WebGLUniformLocation | null = null;
+    let uRim: WebGLUniformLocation | null = null;
     if (gl) {
       program = gl.createProgram()!;
       gl.attachShader(program, compile(gl.VERTEX_SHADER, VERT));
@@ -1022,11 +1007,14 @@ const BARS_IDLE = (() => {
       uTextureB = gl.getUniformLocation(program, "uTextureB");
       uRevealMode = gl.getUniformLocation(program, "uRevealMode");
       uSeed = gl.getUniformLocation(program, "uSeed");
+      uTime = gl.getUniformLocation(program, "uTime");
+      uRim = gl.getUniformLocation(program, "uRim");
     }
+    let maskTime = 0;
     let revealMode = 0;
     // Seed is regenerated at the start of every transition (slide-to-
     // slide or section-to-section) so the ink-blot silhouette never
-    // repeats — `uSeed` feeds fbm and gives each run its own tendrils.
+    // repeats — `uSeed` offsets the noise field.
     let seed = Math.random() * 1000;
 
     // Single source of truth for "the blob is animating, hide every
@@ -1144,6 +1132,8 @@ const BARS_IDLE = (() => {
       gl!.uniform1i(uTextureB, 1);
       gl!.uniform1f(uRevealMode, revealMode);
       gl!.uniform1f(uSeed, seed);
+      gl!.uniform1f(uTime, maskTime);
+      gl!.uniform3f(uRim, 250 / 255, 151 / 255, 2 / 255); // brand orange
       gl!.clear(gl!.COLOR_BUFFER_BIT);
 
       gl!.drawArrays(gl!.TRIANGLES, 0, 6);
@@ -1200,8 +1190,11 @@ const BARS_IDLE = (() => {
     // Boot
     // ──────────────────────────────────────────────────────────────────
     if (gl) {
-      Promise.all(imgEls.map(loadForTexture)).then((imgs) => {
-        imgs.forEach((img, i) => {
+      // The images load after the intro (data-defer-src), so each texture
+      // goes up as soon as its own image is in — the car on screen does
+      // not wait for the others.
+      imgEls.forEach((el, i) => {
+        loadForTexture(el).then((img) => {
           if (img) {
             textures[i] = makeTexture(img);
             texSizes[i] = [img.naturalWidth, img.naturalHeight];
@@ -1209,14 +1202,16 @@ const BARS_IDLE = (() => {
             textures[i] = makePlaceholderTexture();
             texSizes[i] = [1, 1];
           }
+          // The user may already be on another car: draw the one on
+          // screen (unless a transition is drawing itself).
+          if (i !== currentIdx || progress !== 0) return;
+          animFrom = currentIdx;
+          animTo = currentIdx;
+          // First render — but force one more on the next frame, after
+          // the browser has laid out the canvas, so the resolution is right.
+          render();
+          requestAnimationFrame(render);
         });
-        animFrom = 0;
-        animTo = 0;
-        progress = 0;
-        // First render — but force one more on the next frame, after the
-        // browser has laid out the canvas, so the resolution is correct.
-        render();
-        requestAnimationFrame(render);
       });
     }
 
@@ -1811,6 +1806,9 @@ const BARS_IDLE = (() => {
     }
 
     window.addEventListener("keydown", (e) => {
+      // Under the section-slider the car is its call (transitionTo is
+      // relative to currentIdx): a stray arrow key must not move it.
+      if (externalControl) return;
       if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
         goToState(currentStateIdx - 1);
       } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
@@ -2116,6 +2114,7 @@ const targetY = reunionsEl.offsetTop + span * 0.82;
         reunionsSlider?: {
           slideCount: number;
           setSlideInstant: (idx: number) => void;
+          transitionTo: (idx: number) => Promise<void>;
           revealPanelText: () => void;
         };
       };
@@ -2142,10 +2141,69 @@ const targetY = reunionsEl.offsetTop + span * 0.82;
       hidePanelText(slide);
     }
 
+    // Car → car without going through black (client, 2026-12-10): the
+    // next car opens over the current one through the organic curtain,
+    // its edge glowing orange. The current people fade out in place,
+    // the panel text swaps, and the new people fade in as it settles.
+    const CAR_MS = 1500;
+    function transitionTo(stateIdx: number): Promise<void> {
+      const clamped = Math.max(0, Math.min(states.length - 1, stateIdx));
+      const to = states[clamped].slide;
+      const from = currentIdx;
+      if (to === from) return Promise.resolve();
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduce || !gl || !program || !textures[from] || !textures[to]) {
+        setSlideInstant(clamped);
+        animatePanelTextIn(to, 0);
+        return Promise.resolve();
+      }
+      hideAllPeopleLayers();
+      hideTooltip();
+      // the outgoing panel blurs its text out; it hands over to the new
+      // panel once the new car is half open (see `arrived` below)
+      animatePanelTextOut(from);
+      dots.forEach((d, i) => d.classList.toggle("is-active", i === to));
+      currentIdx = to;
+      currentStateIdx = clamped;
+      animFrom = from;
+      animTo = to;
+      revealMode = 0;
+      seed = Math.random() * 1000;
+      return new Promise((resolve) => {
+        const t0 = performance.now();
+        let arrived = false;
+        const tick = (now: number) => {
+          const raw = Math.min(1, (now - t0) / CAR_MS);
+          // the hole starts opening right away (0.18 instead of 0)
+          progress = 0.18 + 0.82 * easeInOutCubic(raw);
+          maskTime = ((now - t0) / 1000) * 1.6;
+          render();
+          if (!arrived && raw > 0.4) {
+            arrived = true;
+            hidePanelText(to);
+            panels.forEach((p, i) => p.classList.toggle("is-active", i === to));
+            updatePanelToPerson(to, states[clamped].personIdx);
+            animatePanelTextIn(to);
+          }
+          if (raw < 1) {
+            requestAnimationFrame(tick);
+            return;
+          }
+          displayIdx = to;
+          animFrom = to;
+          progress = 0;
+          render();
+          resolve();
+        };
+        requestAnimationFrame(tick);
+      });
+    }
+
     if (rWin.__reunionsExternalControl) {
       rWin.reunionsSlider = {
         slideCount: states.length,
         setSlideInstant,
+        transitionTo,
         revealPanelText: () => animatePanelTextIn(currentIdx, 0),
       };
       // Skip every internal scroll/wheel/touch listener. The master

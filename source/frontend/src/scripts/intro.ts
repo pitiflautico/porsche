@@ -1,4 +1,5 @@
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { loadDeferredMedia } from "./defer-media";
 
 type W = Window &
   typeof globalThis & {
@@ -50,17 +51,28 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+function introComplete() {
+  window.dispatchEvent(new CustomEvent("intro:complete"));
+  loadDeferredMedia();
+}
+// The intro is gone from the screen (after intro:complete, which fires as
+// the curtains START opening). Deep links wait for this one.
+function introDone(intro: HTMLElement) {
+  intro.remove();
+  window.dispatchEvent(new CustomEvent("intro:done"));
+}
+
 function runIntro() {
   const intro = document.querySelector<HTMLElement>("[data-intro]");
   if (!intro) {
-    window.dispatchEvent(new CustomEvent("intro:complete"));
+    introComplete();
     return;
   }
 
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduceMotion) {
-    intro.remove();
-    window.dispatchEvent(new CustomEvent("intro:complete"));
+    introComplete();
+    introDone(intro);
     return;
   }
 
@@ -70,8 +82,8 @@ function runIntro() {
   const curtainBot = intro.querySelector<HTMLElement>(".intro__curtain--bottom");
 
   if (!brand || !brandImg || !curtainTop || !curtainBot) {
-    intro.remove();
-    window.dispatchEvent(new CustomEvent("intro:complete"));
+    introComplete();
+    introDone(intro);
     return;
   }
 
@@ -117,19 +129,18 @@ function runIntro() {
     }
   }
 
-  // PHASE 2b — real preloader. Don't open the curtains until everything
-  // the user will see/touch immediately is actually ready: every
-  // sub-resource of the HTML (window.load), Reunions' init has exposed
-  // its controller (window.reunionsSlider), the WebGL texture pool
-  // (.s5-img-pool + .s5-people-layer imgs) is fully decoded, AND the
-  // hero video is playing. Each gate has its own safety; the whole
-  // thing is capped at MAX_MS so a single hang never blocks the intro.
+  // PHASE 2b — preloader. Open the curtains once the page has loaded
+  // (the scroll scripts start on `load`), the hero video is playing and
+  // Reunions' init has exposed its controller (window.reunionsSlider).
+  // It used to also wait for every Reunions texture, and `load` itself
+  // included them — ~9 MB of images several screens down — so the
+  // client found the site much slower to open than the previous version
+  // (2026-12-10). Those images are now deferred (loadDeferredMedia) and
+  // Reunions draws its cars as soon as they decode.
   function waitForFullReady(cb: () => void) {
-    // Hard cap: only as last-resort safety. The intent is to wait for
-    // real readiness, not finish on a timer. 20s gives every gate room
-    // to actually complete on a cold load.
-    const MAX_MS = 20000;
-    const gates = { load: false, reunions: false, textures: false, hero: false };
+    // Last-resort cap so a single hang never blocks the intro.
+    const MAX_MS = 12000;
+    const gates = { load: false, reunions: false, hero: false };
     let done = false;
 
     // Kick off the light-focus sweeping across the logo while we wait.
@@ -138,17 +149,15 @@ function runIntro() {
     function finish() {
       brand!.classList.remove("is-preloading");
       // Force ScrollTrigger to recompute every pin/scrub against the
-      // FINAL layout (now that all imgs/textures are decoded). Without
-      // this, Hero/Interlude pins were getting baked at start-up — when
-      // Sanity/local imgs were still 0-sized — and the user saw broken
-      // scroll effects on first load (only a manual reload "fixed" them
-      // because the second pass came from cache with images sized).
+      // final layout. Without this, pins baked at start-up with 0-sized
+      // images broke the scroll effects on a first visit (only a reload,
+      // from cache, "fixed" them).
       try { ScrollTrigger.refresh(); } catch { /* gsap not loaded yet */ }
       setTimeout(cb, 60);
     }
     function maybeFinish() {
       if (done) return;
-      if (gates.load && gates.reunions && gates.textures && gates.hero) {
+      if (gates.load && gates.reunions && gates.hero) {
         done = true;
         finish();
       }
@@ -160,19 +169,14 @@ function runIntro() {
     }
     window.setTimeout(release, MAX_MS);
 
-    // 1. window.load — every <img>, <link>, <script> resolved.
+    // 0. window.load — every eager <img>, <link>, <script> resolved.
     if (document.readyState === "complete") {
       gates.load = true;
-      maybeFinish();
     } else {
-      window.addEventListener(
-        "load",
-        () => { gates.load = true; maybeFinish(); },
-        { once: true },
-      );
+      window.addEventListener("load", () => { gates.load = true; maybeFinish(); }, { once: true });
     }
 
-    // 2. window.reunionsSlider — Reunions' init has run and exposed its
+    // 1. window.reunionsSlider — Reunions' init has run and exposed its
     //    API (so the section-slider can drive it the moment we reveal).
     (function pollReunions(i: number) {
       if (done) return;
@@ -182,29 +186,7 @@ function runIntro() {
       window.setTimeout(() => pollReunions(i + 1), 100);
     })(0);
 
-    // 3. WebGL texture pool decoded — the imgs Reunions will upload to
-    //    its canvas. If they aren't ready when the curtain opens you see
-    //    a frame with no car.
-    (function preloadTextures() {
-      const imgs = Array.from(
-        document.querySelectorAll<HTMLImageElement>(
-          ".s5-img-pool img, .s5-people-layer img",
-        ),
-      );
-      if (imgs.length === 0) { gates.textures = true; maybeFinish(); return; }
-      let remaining = imgs.length;
-      const tick = () => {
-        remaining--;
-        if (remaining <= 0) { gates.textures = true; maybeFinish(); }
-      };
-      imgs.forEach((img) => {
-        if (img.complete && img.naturalWidth > 0) { tick(); return; }
-        img.addEventListener("load", tick, { once: true });
-        img.addEventListener("error", tick, { once: true });
-      });
-    })();
-
-    // 4. Hero video actually playing (existing behavior).
+    // 2. Hero video actually playing.
     waitForHeroPlaying(() => { gates.hero = true; maybeFinish(); });
   }
 
@@ -289,7 +271,8 @@ function runIntro() {
     }
 
     // Fire intro:complete now so the hero video starts loading/playing behind
-    window.dispatchEvent(new CustomEvent("intro:complete"));
+    // (and the deferred images start loading)
+    introComplete();
     const heroVideoWrap = document.querySelector<HTMLElement>(".hero__video");
     if (heroVideoWrap) heroVideoWrap.classList.add("is-ready");
 
@@ -323,7 +306,7 @@ function runIntro() {
         finished = true;
         w.lenis?.start?.();
         if (siteHeader) siteHeader.style.removeProperty("opacity");
-        intro.remove();
+        introDone(intro);
       }
     }
     requestAnimationFrame(exitFrame);
