@@ -6,8 +6,7 @@
 
 import "../Reunions/reunions.scss";
 import { reunions } from "../../../data/reunions-data";
-import { sanity } from "../../../lib/sanity";
-import { GALLERY_PHOTOS_QUERY, type GalleryPhoto } from "../../../lib/sanity-queries";
+import { galleryPhotos } from "../../../data/gallery-data";
 import Gallery from "../Gallery/Gallery.astro";
 import { t, type Locale } from "../../../i18n/utils";
 import CloseButton from "../../CloseButton/CloseButton.astro";
@@ -18,15 +17,7 @@ interface Props {
 const { locale = "es" } = Astro.props as Props;
 const L: Locale = locale;
 
-let firstGalleryImage = "";
-if (sanity) {
-  try {
-    const photos: GalleryPhoto[] = await sanity.fetch(GALLERY_PHOTOS_QUERY);
-    firstGalleryImage = photos.find((p) => p.imageUrl)?.imageUrl ?? "";
-  } catch {
-    firstGalleryImage = "";
-  }
-}
+const firstGalleryImage = galleryPhotos[0]?.src ?? "";
 const chapterLabel = "Capítulo";
 const chapterShort = "Cap.";
 
@@ -142,8 +133,8 @@ const BARS_IDLE = (() => {
                                 cascade-swap animation as the menu items
                                 in the header. Long/short variants are
                                 still toggled by CSS at the breakpoint. */}
-                            <span class="reunion__chapter-label reunion__chapter-label--full" data-split-hover="words">{`${chapterLabel} ${toRoman(ci + 1)}`}</span>
-                            <span class="reunion__chapter-label reunion__chapter-label--short" data-split-hover="words">{`${chapterShort} ${toRoman(ci + 1)}`}</span>
+                            <span class="reunion__chapter-label reunion__chapter-label--full" data-split-hover>{`${chapterLabel} ${toRoman(ci + 1)}`}</span>
+                            <span class="reunion__chapter-label reunion__chapter-label--short" data-split-hover>{`${chapterShort} ${toRoman(ci + 1)}`}</span>
                           </a>
                         </li>
                       ))}
@@ -333,7 +324,6 @@ const BARS_IDLE = (() => {
     }
     .story-player.is-open .story-player__frame {
       cursor: auto;
-      border-color: transparent;
     }
     .story-player__clip,
     .story-player__media {
@@ -502,15 +492,13 @@ const BARS_IDLE = (() => {
       height: 100%;
       object-fit: cover;
       opacity: 0;
-      transform: scale(1.02);
-      transition:
-        opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1),
-        transform 1s cubic-bezier(0.22, 1, 0.36, 1);
+      /* Fade only: people keep their size and position as they appear and
+         disappear (client, as on porschereunions.com). No scale/translate. */
+      transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1);
       user-select: none;
     }
     .s5-person-img.is-active {
       opacity: 1;
-      transform: scale(1);
     }
     /* Tooltip — no box, just text + signature floating over the photo.
        Matches .reunion__tooltip from the real design. */
@@ -1598,6 +1586,13 @@ const BARS_IDLE = (() => {
       audioEl.play().catch(() => setPlayingState(false));
     });
 
+    // Light up one chapter (1-based) in a panel's chapter list.
+    function setActiveChapter(panel: HTMLElement, chapter: number) {
+      panel.querySelectorAll<HTMLElement>(".reunion__chapters li").forEach((li) => {
+        li.classList.toggle("is-active", Number(li.dataset.chapter) === chapter);
+      });
+    }
+
     function updatePanelToPerson(slideIdx: number, personIdx: number) {
       const slide = slideData[slideIdx];
       if (!slide) return;
@@ -1613,11 +1608,7 @@ const BARS_IDLE = (() => {
         lockedChapter = null;
       }
 
-      // Highlight the active chapter (1-based) in the list.
-      const chapterLis = panel.querySelectorAll<HTMLElement>(".reunion__chapters li");
-      chapterLis.forEach((li, i) => {
-        li.classList.toggle("is-active", i + 1 === person.chapter);
-      });
+      setActiveChapter(panel, person.chapter);
 
       // All people in the active reunion stay visible from the start
       // (matches the original porschereunions.com layout). Hovering any
@@ -1676,6 +1667,10 @@ const BARS_IDLE = (() => {
           // focusChapter we're about to call would be wiped out.
           lockedChapter = { slideIdx, chapter: chapterNum };
           focusChapter(slideIdx, chapterNum);
+          // States are one per reunion (person 0), so goToState never
+          // moves the list highlight past chapter I: the clicked chapter
+          // stays lit until the reunion changes (as on porschereunions.com).
+          setActiveChapter(panel, chapterNum);
           const group = (slideData[slideIdx]?.people ?? []).filter(
             (p) => p.chapter === chapterNum,
           );

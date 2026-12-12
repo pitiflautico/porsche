@@ -28,6 +28,7 @@ const { title } = Astro.props;
   import { ScrollTrigger } from "gsap/ScrollTrigger";
   import { SplitText } from "gsap/SplitText";
   import { createParallaxAnimation } from "../../../utils/parallaxUtils.js";
+  import { titleScrub } from "../../../scripts/text-reveal";
   gsap.registerPlugin(ScrollTrigger, SplitText);
 
   const mobileMq = window.matchMedia("(max-width: 767px)");
@@ -231,59 +232,18 @@ const { title } = Astro.props;
         },
       });
 
-      // Same language as the small quote paragraphs — blur + slight
-      // curvature (rotateZ) + fade from black — plus a mask on every
-      // line: chars rise from under their own baseline, so nothing is
-      // ever visible below the real line of the sentence.
-      // autoSplit re-measures the lines on resize/font swap; the scrubbed
-      // timeline returned from onSplit is rebuilt with them.
+      // The footer tagline's entrance (THERE IS NO SUBSTITUTE): chars come
+      // in from above and below, fade in and de-blur, in a loosely random
+      // order — still driven by the scroll. It fills ~75% of the pinned
+      // scroll, so there is a short hold on the full sentence.
+      // Words keep their chars together so the lines never break apart.
       gsap.set(leadEl, { autoAlpha: 1 });
-      SplitText.create(leadEl, {
-        type: "lines,words,chars",
-        mask: "lines",
-        linesClass: "lead__line",
+      const split = SplitText.create(leadEl, {
+        type: "words,chars",
         charsClass: "lead__char",
-        autoSplit: true,
-        onSplit(self) {
-          const chars = self.chars as HTMLElement[];
-          const lines = self.lines as HTMLElement[];
-          gsap.set(chars, {
-            yPercent: 110,
-            rotateZ: 6,
-            opacity: 0,
-            transformOrigin: "0% 100%",
-          });
-          gsap.set(lines, { filter: "blur(6px)" });
-
-          const tl = gsap.timeline({ paused: true, defaults: { ease: "none" } });
-          // The reveal fills ~75% of the pinned scroll so there's a
-          // short hold with the full sentence before Section 3.
-          const step = 0.75 / chars.length;
-          const charDur = 0.1;
-          tl.to(chars, {
-            yPercent: 0,
-            rotateZ: 0,
-            opacity: 1,
-            duration: charDur,
-            ease: "power2.out",
-            stagger: step,
-          }, 0);
-          // Each line clears its blur while its own chars land.
-          let seen = 0;
-          lines.forEach((line) => {
-            const n = line.querySelectorAll(".lead__char").length;
-            tl.to(line, {
-              filter: "blur(0px)",
-              duration: n * step + charDur,
-              ease: "power1.out",
-            }, seen * step);
-            seen += n;
-          });
-          tl.progress(pinST.progress);
-          revealTl = tl;
-          return tl;
-        },
       });
+      revealTl = titleScrub(split.chars as HTMLElement[], { span: 0.75 });
+      revealTl.progress(pinST.progress);
     }
 
     ScrollTrigger.refresh();

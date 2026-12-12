@@ -26,6 +26,11 @@ import gsap from "gsap";
 const PREVIEW_W = 400;
 const ASPECT = 2.4; // footage aspect (clip and film)
 const RADIUS = 10;
+// The frame starts as the button's orange outline; once it grows into
+// the preview (and the player) the line fades out, and it comes back as
+// the frame shrinks into the button again.
+const LINE_ON = "rgba(250, 151, 2, 1)";
+const LINE_OFF = "rgba(250, 151, 2, 0)";
 
 function ytSrc(id: string) {
   const p = new URLSearchParams({
@@ -137,7 +142,7 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
     gsap.set(root, { autoAlpha: 1 });
     gsap.set(backdrop, { autoAlpha: 0 });
     if (frame.dataset.placed !== "1") {
-      gsap.set(frame, { ...place(b), borderRadius: 8 });
+      gsap.set(frame, { ...place(b), borderRadius: 8, borderColor: LINE_ON });
       frame.dataset.placed = "1";
     }
     gsap.to(frame, {
@@ -146,6 +151,7 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
       duration: reduce ? 0 : 0.7,
       ease: "expo.out",
     });
+    gsap.to(frame, { borderColor: LINE_OFF, duration: reduce ? 0 : 0.5, ease: "power1.out" });
     gsap.to(owner, { autoAlpha: 0, duration: 0.25 });
   }
 
@@ -158,6 +164,7 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
     gsap.to(frame, {
       ...place(b),
       borderRadius: 8,
+      borderColor: LINE_ON,
       duration: reduce ? 0 : 0.5,
       ease: "power3.inOut",
     });
@@ -182,7 +189,7 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
       owner = cta;
       ensureVideo(id, cta.dataset.preview);
       gsap.set(root, { autoAlpha: 1 });
-      gsap.set(frame, { ...place(btnRect()), borderRadius: 8 });
+      gsap.set(frame, { ...place(btnRect()), borderRadius: 8, borderColor: LINE_ON });
       gsap.set(cta, { autoAlpha: 0 });
     }
     state = "open";
@@ -201,6 +208,7 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
       ease: "expo.inOut",
       onComplete: () => handOverToFilm(session),
     });
+    gsap.to(frame, { borderColor: LINE_OFF, duration: reduce ? 0 : 0.5, ease: "power1.out" });
     window.setTimeout(() => closeBtn?.focus({ preventScroll: true }), 400);
   }
 
@@ -248,6 +256,7 @@ export function initStoryPlayer(ctas: HTMLElement[]) {
     gsap.to(frame, {
       ...place(cta.getBoundingClientRect()),
       borderRadius: 8,
+      borderColor: LINE_ON,
       duration: reduce ? 0 : 0.8,
       ease: "expo.inOut",
     });
