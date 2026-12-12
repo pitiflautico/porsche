@@ -83,6 +83,41 @@ export function titleIn(el: HTMLElement | null, opts: TitleInOptions = {}) {
   return tl;
 }
 
+// Deterministic 0–1 "random" per index (stable across rebuilds).
+const jitterOf = (i: number) => {
+  const x = Math.sin(i * 12.9898 + 4.1414) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+export interface TitleScrubOptions {
+  /** share of the timeline (0–1) the entrance fills; the rest is a hold */
+  span?: number;
+  /** how far (timeline units) a char may start off its reading position */
+  jitter?: number;
+}
+
+/**
+ * The titleIn entrance laid out on a paused 0→1 timeline, for scroll
+ * scrubbing: each char lands from above or below, fades in and clears
+ * its blur. Starts loosely follow reading order, jittered so the letters
+ * appear in a slightly random order instead of a strict left→right type.
+ */
+export function titleScrub(chars: HTMLElement[], opts: TitleScrubOptions = {}) {
+  const span = opts.span ?? 0.75;
+  const jitter = opts.jitter ?? 0.14;
+  const charDur = 0.12;
+  const n = Math.max(1, chars.length);
+  const tl = gsap.timeline({ paused: true });
+  chars.forEach((c, i) => {
+    gsap.set(c, hiddenState(i));
+    const at = (i / n) * (span - charDur - jitter) + jitterOf(i) * jitter;
+    tl.to(c, { y: 0, opacity: 1, duration: charDur, ease: "expo.out" }, at)
+      .to(c, { filter: "blur(0px)", duration: charDur * 1.8, ease: "power1.out" }, at);
+  });
+  tl.set({}, {}, 1); // pad to 1 → a short hold on the finished text
+  return tl;
+}
+
 export interface TitleOutOptions {
   /** kept for callers; chars leave alternately up and down */
   direction?: "up" | "down";

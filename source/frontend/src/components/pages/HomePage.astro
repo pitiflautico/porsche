@@ -54,10 +54,6 @@ const L: Locale = locale;
     style="position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:9999;opacity:0;"
   ></canvas>
 
-  {/* Overscroll progress bar — fills at the end of Quotes (and between
-      slider steps) to telegraph the upcoming section change. */}
-  <div id="section-overscroll-bar"><div id="section-overscroll-fill"></div></div>
-
   <style is:global>
     /* While the slider owns the screen, Reunions and Gallery become
        fixed full-viewport layers OUTSIDE the normal flow, so natural
@@ -118,26 +114,6 @@ const L: Locale = locale;
     body.ss-gallery #gallery .slider-gallery,
     body.ss-gallery #gallery .feature-content {
       transform: none !important;
-    }
-
-    #section-overscroll-bar {
-      position: fixed;
-      left: 0;
-      bottom: 0;
-      width: 100%;
-      height: 6px;
-      background: rgba(255, 255, 255, 0.12);
-      z-index: 9998;
-      opacity: 0;
-      transition: opacity 0.2s ease;
-      pointer-events: none;
-    }
-    #section-overscroll-bar.is-visible { opacity: 1; }
-    #section-overscroll-fill {
-      height: 100%;
-      width: 0%;
-      background: #fff;
-      transition: width 0.08s linear;
     }
   </style>
 

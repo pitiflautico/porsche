@@ -14,8 +14,10 @@
 //   "gallery"  — Gallery + Stories scroll naturally DOWN (Gallery is a
 //                normal 100vh section, Stories below it). Quotes and
 //                Reunions are fixed layers OUT of flow. The TOP of
-//                Gallery is clamped: wheel-UP there feeds an overscroll
-//                bar → curtain → Reunions (last car). Downward is free.
+//                Gallery is clamped: wheel-UP there accumulates
+//                overscroll → curtain → Reunions (last car). Downward is
+//                free. (No visible progress bar: the client asked for it
+//                to go — it read as a horizontal scrollbar.)
 //
 // Validated in isolation at /test-3. Gallery is in the natural flow
 // (not a fixed layer), and its on-screen position is read live with
@@ -31,7 +33,10 @@ type ReunionsSlider = {
   revealPanelText?: () => void;
 };
 type Lenis = {
-  scrollTo?: (t: number | HTMLElement, o?: { immediate?: boolean }) => void;
+  scrollTo?: (
+    t: number | HTMLElement,
+    o?: { immediate?: boolean; duration?: number },
+  ) => void;
   stop?: () => void;
   start?: () => void;
   on?: (e: string, cb: () => void) => void;
@@ -47,8 +52,6 @@ export function initSectionSlider() {
   const canvasEl = document.getElementById(
     "section-blob-canvas",
   ) as HTMLCanvasElement | null;
-  const barEl = document.getElementById("section-overscroll-bar");
-  const fillEl = document.getElementById("section-overscroll-fill");
 
   if (!quotesEl || !reunionsEl || !galleryEl || !canvasEl) {
     console.warn("[section-slider] missing elements");
@@ -128,12 +131,7 @@ export function initSectionSlider() {
       if (lenis?.scrollTo) lenis.scrollTo(y, { immediate: true });
       else window.scrollTo({ top: y, behavior: "auto" });
     }
-    function setBar(v: number) {
-      const pct = Math.max(0, Math.min(1, v / OVERSCROLL_MAX()));
-      if (fillEl) fillEl.style.width = pct * 100 + "%";
-      barEl?.classList.toggle("is-visible", pct > 0.001);
-    }
-    function resetBar() { overscroll = 0; setBar(0); }
+    function resetOverscroll() { overscroll = 0; }
 
     // Live, pin-proof positions.
     function maxScrollQuotes(): number {
@@ -173,7 +171,7 @@ export function initSectionSlider() {
     //      shrinks (sides + bottom, top anchored) and it lifts out the top;
     //   2. the car (Reunions' WebGL backdrop) is revealed by the organic
     //      curtain, its deformed edge glowing orange;
-    //   3. the people rise in once the car is mostly open;
+    //   3. the people fade in, in place, once the car is mostly open;
     //   4. then the panel texts, whose titles assemble (revealPanelText).
     const BRAND_ORANGE = "#fa9702";
     async function quotesPhotoOut() {
@@ -210,21 +208,37 @@ export function initSectionSlider() {
       };
     }
 
+    // Plain curtain into Reunions at car `idx`, from any mode.
+    async function curtainToReunions(idx: number) {
+      animating = true; resetOverscroll(); lockScroll(true);
+      car = idx;
+      const swap = curtainSwap(() => {
+        setFlow("reunions");   // restores Hero/Interlude into the flow
+        showReunions(true);
+        slider.setSlideInstant(idx);
+      });
+      scheduleTextReveal();
+      await swap;
+      mode = "reunions"; animating = false; cooldown = performance.now() + 300;
+    }
+    // Plain curtain back to the natural-scroll page, landing at `y()`
+    // (read inside the swap, once the flow is back).
+    async function curtainToQuotes(y: () => number) {
+      animating = true; resetOverscroll();
+      await curtainSwap(() => {
+        showReunions(false);
+        setFlow("quotes");
+        lockScroll(false);
+        scrollToY(y());
+      });
+      mode = "quotes"; animating = false; cooldown = performance.now() + 300;
+    }
+
     async function quotesToReunions() {
-      animating = true; resetBar(); lockScroll(true);
-      car = 0;
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (!blob || reduce) {
-        const swap = curtainSwap(() => {
-          setFlow("reunions");
-          showReunions(true);
-          slider.setSlideInstant(0);
-        });
-        scheduleTextReveal();
-        await swap;
-        mode = "reunions"; animating = false; cooldown = performance.now() + 300;
-        return;
-      }
+      if (!blob || reduce) return curtainToReunions(0);
+      animating = true; resetOverscroll(); lockScroll(true);
+      car = 0;
 
       const restorePhoto = await quotesPhotoOut();
 
@@ -244,13 +258,14 @@ export function initSectionSlider() {
       const BLOB_SKIP = 0.25;
       const D = (blob.durationMs / 1000) * (1 - BLOB_SKIP);
       if (people) {
+        // Fade only — the people stay where they stand (no rise, no blur).
         gsap.fromTo(
           people,
-          { autoAlpha: 0, y: 40, filter: "blur(10px)" },
+          { autoAlpha: 0 },
           {
-            autoAlpha: 1, y: 0, filter: "blur(0px)",
-            duration: 1, ease: "power3.out", delay: D * 0.5,
-            clearProps: "opacity,visibility,transform,filter",
+            autoAlpha: 1,
+            duration: 1, ease: "power2.out", delay: D * 0.5,
+            clearProps: "opacity,visibility",
           },
         );
       }
@@ -265,52 +280,103 @@ export function initSectionSlider() {
       canvasEl!.style.opacity = "0";
       mode = "reunions"; animating = false; cooldown = performance.now() + 300;
     }
-    async function reunionsToQuotes() {
-      animating = true; resetBar();
-      await curtainSwap(() => {
-        showReunions(false);
-        setFlow("quotes");
-        lockScroll(false);
-        scrollToY(maxScrollQuotes());
-      });
-      mode = "quotes"; animating = false; cooldown = performance.now() + 300;
+    function reunionsToQuotes() {
+      return curtainToQuotes(maxScrollQuotes);
     }
     async function reunionsCarTo(next: number) {
-      animating = true; resetBar();
+      animating = true; resetOverscroll();
       const swap = curtainSwap(() => { car = next; slider.setSlideInstant(car); });
       scheduleTextReveal();
       await swap;
       animating = false; cooldown = performance.now() + 220;
     }
-    async function reunionsToGallery() {
-      animating = true; resetBar();
-      // Cover in black, recompose the flow, then LAND Gallery at the top
-      // of the viewport before revealing. Lenis's immediate scroll only
+    async function reunionsToGallery(land: () => number = () => galleryEl!.offsetTop) {
+      animating = true; resetOverscroll();
+      // Cover in black, recompose the flow, then LAND (Gallery's top by
+      // default) before revealing. Lenis's immediate scroll only
       // applies on its next rAF tick, so we re-assert across two frames.
       if (blob) { canvasEl!.style.opacity = "1"; blob.setProgress(0); }
       showReunions(false);
       setFlow("gallery");
       lockScroll(false);
       await nextFrame();              // let the new flow reflow
-      scrollToY(galleryEl!.offsetTop);
+      scrollToY(land());
       await nextFrame();
-      scrollToY(galleryEl!.offsetTop); // re-assert after Lenis ticks
+      scrollToY(land());              // re-assert after Lenis ticks
       await nextFrame();
       if (blob) { await blob.play("out"); canvasEl!.style.opacity = "0"; }
       mode = "gallery"; animating = false; cooldown = performance.now() + 300;
     }
-    async function galleryToReunions() {
-      animating = true; resetBar(); lockScroll(true);
-      car = LAST_CAR;
-      const swap = curtainSwap(() => {
-        setFlow("reunions");   // restores Hero/Interlude into the flow
-        showReunions(true);
-        slider.setSlideInstant(LAST_CAR);
-      });
-      scheduleTextReveal();
-      await swap;
-      mode = "reunions"; animating = false; cooldown = performance.now() + 300;
+    function galleryToReunions() {
+      return curtainToReunions(LAST_CAR);
     }
+
+    // ---- Menu links (/#hero, /#reunions, /#gallery, /#stories) -------------
+    // Reunions and Gallery are fixed layers outside the flow, so a native
+    // anchor jump (or Lenis scrollTo) cannot reach them: the menu goes
+    // through the same curtain hand-offs as the wheel does.
+    type NavTarget = "hero" | "reunions" | "gallery" | "stories";
+    const NAV_TARGETS: readonly string[] = ["hero", "reunions", "gallery", "stories"];
+    function smoothTo(target: number | HTMLElement) {
+      const lenis = getLenis();
+      if (lenis?.scrollTo) lenis.scrollTo(target, { duration: 1.2 });
+      else if (typeof target === "number") window.scrollTo({ top: target, behavior: "smooth" });
+      else target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    // A click made while a curtain is running waits for it; if several
+    // arrive meanwhile, only the latest one is followed.
+    let navRequest = 0;
+    async function goTo(target: NavTarget) {
+      const req = ++navRequest;
+      while (animating) {
+        await nextFrame();
+        if (req !== navRequest) return;
+      }
+      resetOverscroll();
+      // Closing the side menu clears body's overflow lock; in Reunions
+      // the page must stay locked whatever the link does.
+      if (mode === "reunions") lockScroll(true);
+      if (target === "hero") {
+        if (mode === "quotes") smoothTo(0);
+        else await curtainToQuotes(() => 0);
+      } else if (target === "reunions") {
+        if (mode !== "reunions") await curtainToReunions(0);
+        else if (car !== 0) await reunionsCarTo(0);
+      } else {
+        const dest = target === "stories" && storiesEl ? storiesEl : galleryEl!;
+        if (mode === "gallery") smoothTo(dest);
+        else if (dest === galleryEl) await reunionsToGallery(); // works from Quotes too
+        // Land on Stories behind the curtain, not with a scroll after it.
+        else await reunionsToGallery(() => dest.getBoundingClientRect().top + window.scrollY);
+      }
+    }
+    document.addEventListener(
+      "click",
+      (e) => {
+        // New-tab / new-window clicks keep the browser's behaviour.
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        const link = (e.target as Element | null)?.closest<HTMLAnchorElement>('a[href*="#"]');
+        if (!link || (link.target && link.target !== "_self")) return;
+        const href = link.getAttribute("href") ?? "";
+        const hashAt = href.indexOf("#");
+        const id = href.slice(hashAt + 1);
+        if (!NAV_TARGETS.includes(id)) return;
+        const path = href.slice(0, hashAt).replace(/\/$/, "");
+        if (path && path !== location.pathname.replace(/\/$/, "")) return;
+        // Claim it before smooth-scroll's anchor handler (it skips
+        // defaultPrevented clicks). The menu's own close still runs.
+        e.preventDefault();
+        history.replaceState(null, "", "#" + id);
+        // The side menu unlocks body scroll when it finishes closing, which
+        // would undo Reunions' scroll lock: move only once it is closed.
+        if (document.getElementById("nav-side-menu")?.classList.contains("is-open")) {
+          window.addEventListener("navside:closed", () => goTo(id as NavTarget), { once: true });
+        } else {
+          goTo(id as NavTarget);
+        }
+      },
+      true,
+    );
 
     // ---- Natural-scroll clamps -------------------------------------------
     function onScroll() {
@@ -352,10 +418,8 @@ export function initSectionSlider() {
           scrollToY(maxScrollQuotes());
           overscroll += e.deltaY;
           if (overscroll >= max) quotesToReunions();
-          else setBar(overscroll);
         } else if (e.deltaY < 0 && overscroll > 0) {
           overscroll = Math.max(0, overscroll + e.deltaY);
-          setBar(overscroll);
         }
         return;
       }
@@ -366,27 +430,25 @@ export function initSectionSlider() {
           scrollToY(galleryTop());
           overscroll += -e.deltaY;
           if (overscroll >= max) galleryToReunions();
-          else setBar(overscroll);
         } else if (e.deltaY > 0 && overscroll > 0) {
           overscroll = Math.max(0, overscroll - e.deltaY);
-          setBar(overscroll);
         }
         // Downward / mid-section → native (Lenis) scroll into Stories. Free.
         return;
       }
 
-      // reunions: fully locked. Bar drives car nav + crossings.
+      // reunions: fully locked. Accumulated overscroll drives car nav + crossings.
       block(e);
       overscroll += e.deltaY;
       if (overscroll >= max) {
-        resetBar();
+        resetOverscroll();
         if (car < LAST_CAR) reunionsCarTo(car + 1);
         else reunionsToGallery();
       } else if (overscroll <= -max) {
-        resetBar();
+        resetOverscroll();
         if (car > 0) reunionsCarTo(car - 1);
         else reunionsToQuotes();
-      } else setBar(Math.abs(overscroll));
+      }
     }
     window.addEventListener("wheel", onWheel, { passive: false, capture: true });
 

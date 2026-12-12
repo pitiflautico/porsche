@@ -33,6 +33,8 @@ function afterApproxSmoothScroll(onDone: () => void) {
 }
 
 function handleInPageAnchorClick(e: MouseEvent, scrollSmooth: (el: HTMLElement) => void) {
+  // Already handled (e.g. the home section-slider owns its section links).
+  if (e.defaultPrevented) return;
   const link = (e.target as Element).closest<HTMLAnchorElement>('a[href*="#"]');
   if (!link || link.target === "_blank" || link.hasAttribute("data-no-lenis")) return;
 

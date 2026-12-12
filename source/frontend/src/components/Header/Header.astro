@@ -137,7 +137,7 @@ const otherBase = localeBase(otherLocale);
               ></path></svg
             >
           </span>
-          <span data-split-hover="words">{navEmail}</span>
+          <span data-split-hover>{navEmail}</span>
         </a>
         <a
           href={`${otherBase}/`}
@@ -364,6 +364,8 @@ const otherBase = localeBase(otherLocale);
         document.body.style.overflow = "";
         document.body.style.paddingRight = "";
         if (header) header.style.paddingRight = "";
+        // The home section-slider waits for this before following a link.
+        window.dispatchEvent(new Event("navside:closed"));
       }
 
       btn.addEventListener("click", openMenu);
