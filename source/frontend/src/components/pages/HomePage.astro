@@ -111,9 +111,25 @@ const L: Locale = locale;
        slide: GSAP's scrub leaves .slider-gallery offset by ±movement px
        (it never settles at 0 in this fixed-screen context), which leaves
        a strip at the top/bottom. !important beats GSAP's inline transform. */
-    body.ss-gallery #gallery .slider-gallery,
     body.ss-gallery #gallery .feature-content {
       transform: none !important;
+    }
+    /* …and replace it with the Gallery → Stories parallax (client,
+       2026-12-10): as Stories rises, the gallery stays behind at about
+       half speed and dims. --gallery-out (0 → 1) is set by the
+       section-slider from the scroll. The arrows sit outside the moving
+       block, so they fade out early instead of sliding out of step. */
+    body.ss-gallery #gallery .slider-gallery {
+      transform: translate3d(0, calc(var(--gallery-out, 0) * 45vh), 0) !important;
+      opacity: calc(1 - var(--gallery-out, 0) * 0.6);
+    }
+    body.ss-gallery #gallery .modal-nav {
+      filter: opacity(clamp(0, 1 - var(--gallery-out, 0) * 3, 1));
+    }
+    body.ss-gallery #stories {
+      z-index: 1; /* rises over the slowed gallery */
+      /* a soft shadow on the gallery: Stories reads as a layer on top */
+      box-shadow: 0 -40px 90px -10px rgba(0, 0, 0, 0.7);
     }
   </style>
 

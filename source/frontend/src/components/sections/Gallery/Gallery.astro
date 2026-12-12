@@ -36,7 +36,7 @@ const GalleryItems = galleryPhotos.map((p) => ({
               </div>
               <div class="feature-image">
                 <div class="image-placeholder">
-                  <img src={`${item.img}`} alt={item.alt} />
+                  <img data-defer-src={item.img} alt={item.alt} decoding="async" />
                 </div>
               </div>
             </div>
@@ -99,8 +99,12 @@ const GalleryItems = galleryPhotos.map((p) => ({
   import gsap from "gsap";
   import { ScrollTrigger } from "gsap/ScrollTrigger";
   import { createElementParallax } from "../../../utils/parallaxUtils.js";
+  import { loadDeferredMediaUnlessIntro } from "../../../scripts/defer-media";
 
   gsap.registerPlugin(ScrollTrigger);
+  // Its photos are deferred (data-defer-src); on a page with an intro the
+  // intro starts them, on any other page this does.
+  loadDeferredMediaUnlessIntro();
 
   type GallTW = typeof window & {
     gtag?: (...a: unknown[]) => void;
