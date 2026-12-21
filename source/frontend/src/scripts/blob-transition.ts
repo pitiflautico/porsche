@@ -99,16 +99,20 @@ const FRAG = `
 
     strength += hole;
 
-    // Optional glowing rim: a thin band of uRim hugging the curtain's
-    // deformed edge on the revealed side (raw strength just below 0).
-    float rim = smoothstep(-0.35, 0.0, strength) * (1.0 - smoothstep(0.0, 0.45, strength));
-    rim *= uRimOn;
+    // Optional glowing rim hugging the curtain's deformed edge. Blended
+    // in rather than painted on (client, 2026-12-17: the solid orange
+    // line stood out too much): over the image it is a translucent warm
+    // wash, inside the curtain an ember glow fading into it.
+    // Wider and softer than a line, and never opaque: the photo shows
+    // through it.
+    float rim = smoothstep(-0.6, 0.0, strength) * (1.0 - smoothstep(0.0, 0.6, strength));
+    rim *= rim * uRimOn;
 
     float a = clamp(strength, 0.0, 1.0);
 
     // strength 1.0 = curtain color (opaque), strength 0.0 = transparent
     // (the section behind the canvas shows through).
-    gl_FragColor = vec4(mix(uColor, uRim, rim), max(a, rim * 0.9));
+    gl_FragColor = vec4(mix(uColor, uRim, rim), max(a, rim * 0.55));
   }
 `;
 

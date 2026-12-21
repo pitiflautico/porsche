@@ -1,5 +1,7 @@
+import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { loadDeferredMedia } from "./defer-media";
+import { animateTextRandomBlur } from "./gsap-text-random-blur";
 
 type W = Window &
   typeof globalThis & {
@@ -80,6 +82,7 @@ function runIntro() {
   const brandImg = intro.querySelector<HTMLElement>(".intro__brand-img");
   const curtainTop = intro.querySelector<HTMLElement>(".intro__curtain--top");
   const curtainBot = intro.querySelector<HTMLElement>(".intro__curtain--bottom");
+  const tagline = intro.querySelector<HTMLElement>("[data-intro-text]");
 
   if (!brand || !brandImg || !curtainTop || !curtainBot) {
     introComplete();
@@ -104,11 +107,22 @@ function runIntro() {
   const MASK_FROM = 8;
   const MASK_TO = 260;
 
+  // "There is no substitute" comes in under the logo while it grows,
+  // with the footer's random-blur effect, as on the original site.
+  const TAGLINE_AT = 0.4;
+  let taglineShown = false;
+
   const start = performance.now();
 
   function growFrame(now: number) {
     let t = (now - start) / GROW_MS;
     if (t > 1) t = 1;
+
+    if (tagline && !taglineShown && t >= TAGLINE_AT) {
+      taglineShown = true;
+      tagline.style.opacity = "1";
+      animateTextRandomBlur(tagline);
+    }
 
     const opacityT = Math.min(t / 0.12, 1);
     setImp(brand!, "opacity", opacityT.toFixed(3));
@@ -231,6 +245,7 @@ function runIntro() {
     // viewport at t=0 of this phase, so killing the bg is safe.
     const introBg = intro!.querySelector<HTMLElement>(".intro__bg");
     if (introBg) setImp(introBg, "opacity", "0");
+    if (tagline) gsap.to(tagline, { opacity: 0, duration: 0.4, ease: "power1.out" });
 
     // Target the header logo that is actually rendered at this breakpoint:
     // the wordmark (direct <img>) on desktop, the crest (<picture> img) on

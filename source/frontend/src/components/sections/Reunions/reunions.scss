@@ -1423,8 +1423,11 @@
           opacity: .75;
         }
 
+        // Centred on the capitals (they span 0.1em–0.78em below the top
+        // of the link in Porsche Next), not sitting on the baseline.
         @media (min-width: $bp-2xl) {
-          bottom: 12px;
+          top: calc(0.45em - 1.5px);
+          bottom: auto;
           left: -8px;
           width: 3px;
           height: 3px;

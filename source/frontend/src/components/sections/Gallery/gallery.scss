@@ -24,9 +24,14 @@
     z-index: 2;
     overflow: hidden;
     cursor: grab;
-    touch-action: pan-x pan-y;
+    // Horizontal drags change the photo (Gallery.astro); vertical ones
+    // stay native so the page still scrolls on touch screens.
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
 
-    &:active {
+    &:active,
+    &.is-dragging {
       cursor: grabbing;
     }
   }
@@ -35,7 +40,7 @@
     position: relative;
     width: 100%;
     height: 100%;
-    touch-action: pan-x pan-y;
+    touch-action: pan-y;
   }
 
   .gallery-feature {
@@ -44,7 +49,7 @@
     width: 100%;
     height: 100%;
     background: rgba(255, 255, 255, 0.1);
-    touch-action: pan-x pan-y;
+    touch-action: pan-y;
     will-change: transform;
     visibility: hidden;
     pointer-events: none;
@@ -150,7 +155,7 @@
     left: 0;
     z-index: 1;
     background: #222;
-    touch-action: none;
+    touch-action: pan-y;
   }
 
   .image-placeholder {
@@ -169,7 +174,8 @@
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    touch-action: none;
+    touch-action: pan-y;
+    -webkit-user-drag: none;
   }
 
   // --- Slider nav buttons (above grid and content so they receive clicks) ---

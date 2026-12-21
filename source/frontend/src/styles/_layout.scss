@@ -15,7 +15,9 @@ header {
   top: 0;
   left: 0;
   right: 0;
-  z-index: 100;
+  // Above the home's full-screen section layers (Reunions sits at 200,
+  // see HomePage.astro): the menu and CTA must stay on screen there.
+  z-index: 300;
 }
 
 // Shared layout: main width, nav, footer
