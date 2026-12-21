@@ -36,7 +36,7 @@ const GalleryItems = galleryPhotos.map((p) => ({
               </div>
               <div class="feature-image">
                 <div class="image-placeholder">
-                  <img data-defer-src={item.img} alt={item.alt} decoding="async" />
+                  <img data-defer-src={item.img} alt={item.alt} decoding="async" draggable="false" />
                 </div>
               </div>
             </div>
@@ -147,50 +147,36 @@ const GalleryItems = galleryPhotos.map((p) => ({
     const PARALLAX_OUT = 22; // % the outgoing photo drifts the other way
     const ZOOM_FROM = 1.18; // incoming photo settles from this scale to 1
 
-    function goToSlide(newIdx: number, direction: "next" | "prev") {
-      if (isAnimating) return;
-      newIdx = ((newIdx % slides.length) + slides.length) % slides.length;
-      if (newIdx === currentIdx) return;
+    const wrap = (i: number) => ((i % slides.length) + slides.length) % slides.length;
 
-      isAnimating = true;
-      const outgoing = slides[currentIdx];
-      const incoming = slides[newIdx];
-      const sign = direction === "next" ? 1 : -1;
+    function showDesc(idx: number) {
+      gsap.set(allTexts, { visibility: "hidden" });
+      const desc = slides[idx].querySelector<HTMLElement>("p");
+      if (desc) gsap.set(desc, { visibility: "visible" });
+    }
 
+    // One slide change, as a paused timeline. The incoming slide is
+    // revealed by a mask that opens from the side it enters (next → from
+    // the right edge, prev → from the left), while its photo slides in
+    // faster than the mask (horizontal parallax) and zooms out to rest.
+    // The outgoing photo is pushed the other way.
+    function buildChange(from: number, to: number, sign: number, ease: string) {
+      const outgoing = slides[from];
+      const incoming = slides[to];
       incoming.classList.add("is-active");
       outgoing.classList.remove("is-active");
       outgoing.classList.add("is-previous");
-
-      // Toggle descriptions.
-      gsap.set(allTexts, { visibility: "hidden" });
-      const desc = incoming.querySelector<HTMLElement>("p");
-      if (desc) gsap.set(desc, { visibility: "visible" });
-
-      // Incoming is revealed by a mask that opens from the side it enters
-      // (next → from the right edge, prev → from the left), while its
-      // photo slides in faster than the mask (horizontal parallax) and
-      // zooms out to rest. The outgoing photo is pushed the other way.
+      showDesc(to);
       const hiddenClip =
         sign > 0 ? "inset(0% 0% 0% 100%)" : "inset(0% 100% 0% 0%)";
-
-      const tl = gsap.timeline({
-        defaults: { duration: DURATION, ease: EASE },
-        onComplete: () => {
-          outgoing.classList.remove("is-previous");
-          gsap.set(photoOf(outgoing), { clearProps: "transform" });
-          gsap.set(incoming, { clearProps: "clipPath" });
-          gsap.set(photoOf(incoming), { clearProps: "transform" });
-          currentIdx = newIdx;
-          isAnimating = false;
-        },
-      });
-
-      tl.fromTo(
-        incoming,
-        { clipPath: hiddenClip },
-        { clipPath: "inset(0% 0% 0% 0%)" },
-        0,
-      )
+      return gsap
+        .timeline({ paused: true, defaults: { duration: DURATION, ease } })
+        .fromTo(
+          incoming,
+          { clipPath: hiddenClip },
+          { clipPath: "inset(0% 0% 0% 0%)" },
+          0,
+        )
         .fromTo(
           photoOf(incoming),
           { xPercent: PARALLAX_IN * sign, scale: ZOOM_FROM },
@@ -198,6 +184,40 @@ const GalleryItems = galleryPhotos.map((p) => ({
           0,
         )
         .to(photoOf(outgoing), { xPercent: -PARALLAX_OUT * sign }, 0);
+    }
+
+    // Leaves the pair at rest: on `to` if the change landed, back on
+    // `from` if a drag was let go too early.
+    function settleChange(
+      tl: gsap.core.Timeline,
+      from: number,
+      to: number,
+      landed: boolean,
+    ) {
+      tl.kill();
+      const outgoing = slides[from];
+      const incoming = slides[to];
+      outgoing.classList.remove("is-previous");
+      gsap.set([photoOf(outgoing), photoOf(incoming)], { clearProps: "transform" });
+      gsap.set(incoming, { clearProps: "clipPath" });
+      if (!landed) {
+        incoming.classList.remove("is-active");
+        outgoing.classList.add("is-active");
+      }
+      currentIdx = landed ? to : from;
+      showDesc(currentIdx);
+      isAnimating = false;
+    }
+
+    function goToSlide(newIdx: number, direction: "next" | "prev") {
+      if (isAnimating) return;
+      newIdx = wrap(newIdx);
+      if (newIdx === currentIdx) return;
+      isAnimating = true;
+      const from = currentIdx;
+      const tl = buildChange(from, newIdx, direction === "next" ? 1 : -1, EASE);
+      tl.eventCallback("onComplete", () => settleChange(tl, from, newIdx, true));
+      tl.play();
     }
 
     const gtw = window as GallTW;
@@ -224,6 +244,129 @@ const GalleryItems = galleryPhotos.map((p) => ({
         gallGA4("prev");
         gallFL("gallery_slide_prev");
       }
+    });
+
+    // Drag the photo (mouse or finger) to change it, as on the original
+    // site (client, 2026-12-17). The same change as the arrows, but the
+    // mask follows the pointer; let go past a fifth of the way, or with a
+    // flick, and it carries on — otherwise it slides back.
+    const area = section.querySelector<HTMLElement>(".slider-gallery");
+    const DRAG_START = 8; // px before a press becomes a drag
+    const DRAG_FULL = 0.6; // share of the width that opens the mask fully
+    const DRAG_COMMIT = 0.2; // progress past which a release completes it
+    const FLICK = 0.5; // px/ms
+    type Drag = {
+      id: number;
+      x0: number;
+      y0: number;
+      lastX: number;
+      lastT: number;
+      v: number;
+      on: boolean;
+      sign: number;
+      from: number;
+      to: number;
+      tl: gsap.core.Timeline | null;
+    };
+    let drag: Drag | null = null;
+
+    function dragTo(d: Drag, dx: number) {
+      const sign = dx < 0 ? 1 : -1; // dragging left brings the next photo
+      if (d.tl && sign !== d.sign) {
+        // changed direction past the start: undo, then open the other side
+        d.tl.progress(0);
+        settleChange(d.tl, d.from, d.to, false);
+        isAnimating = true;
+        d.tl = null;
+      }
+      if (!d.tl) {
+        d.sign = sign;
+        d.from = currentIdx;
+        d.to = wrap(currentIdx + sign);
+        d.tl = buildChange(d.from, d.to, sign, "none");
+      }
+      d.tl.progress(Math.min(1, Math.abs(dx) / (area!.clientWidth * DRAG_FULL)));
+    }
+
+    function endDrag(e: PointerEvent) {
+      const d = drag;
+      if (!d || e.pointerId !== d.id) return;
+      drag = null;
+      area!.classList.remove("is-dragging");
+      if (!d.on) return;
+      const tl = d.tl;
+      if (!tl) {
+        isAnimating = false;
+        return;
+      }
+      const p = tl.progress();
+      // a flick is still moving when let go (not held still first)
+      const moving = e.timeStamp - d.lastT < 100;
+      const flick = moving && Math.abs(d.v) > FLICK && Math.sign(-d.v) === d.sign;
+      // a cancelled or lost pointer (the section left mid-drag) goes back
+      const land = e.type === "pointerup" && (p > DRAG_COMMIT || flick);
+      gsap.to(tl, {
+        progress: land ? 1 : 0,
+        duration: Math.max(0.3, DURATION * (land ? 1 - p : p)),
+        ease: "power3.out",
+        onComplete: () => settleChange(tl, d.from, d.to, land),
+      });
+      if (land) {
+        const dir = d.sign > 0 ? "next" : "prev";
+        gallGA4(dir);
+        gallFL(`gallery_slide_${dir}`);
+      }
+    }
+
+    area?.addEventListener("pointerdown", (e) => {
+      if (drag?.on || isAnimating || (e.pointerType === "mouse" && e.button !== 0)) return;
+      drag = {
+        id: e.pointerId,
+        x0: e.clientX,
+        y0: e.clientY,
+        lastX: e.clientX,
+        lastT: e.timeStamp,
+        v: 0,
+        on: false,
+        sign: 0,
+        from: currentIdx,
+        to: currentIdx,
+        tl: null,
+      };
+    });
+    area?.addEventListener("pointermove", (e) => {
+      const d = drag;
+      if (!d || e.pointerId !== d.id) return;
+      const dx = e.clientX - d.x0;
+      if (!d.on) {
+        if (Math.abs(dx) < DRAG_START) return;
+        // mostly vertical: it is a scroll, not a drag
+        if (Math.abs(e.clientY - d.y0) > Math.abs(dx) || isAnimating) {
+          drag = null;
+          return;
+        }
+        d.on = true;
+        isAnimating = true; // the arrows wait for the drag
+        try {
+          area.setPointerCapture(e.pointerId); // keep the drag outside the photo
+        } catch {
+          /* the pointer is already gone */
+        }
+        area.classList.add("is-dragging");
+      }
+      const dt = e.timeStamp - d.lastT;
+      if (dt > 0) d.v = (e.clientX - d.lastX) / dt;
+      d.lastX = e.clientX;
+      d.lastT = e.timeStamp;
+      dragTo(d, dx);
+    });
+    area?.addEventListener("pointerup", endDrag);
+    area?.addEventListener("pointercancel", endDrag);
+    // Only the area's own loss counts: on touch the photo holds the
+    // pointer first, and its loss when the area takes over must not end
+    // the drag.
+    area?.addEventListener("lostpointercapture", (e) => {
+      if (e.target === area) endDrag(e);
     });
   }
 

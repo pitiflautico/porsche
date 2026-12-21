@@ -16,6 +16,7 @@ const { subtitle, tagline, ctaSubmit, storiesGalleryLabel } = Astro.props;
   class="section section--center stories"
   data-section="stories"
 >
+  <div class="stories__bg" aria-hidden="true"></div>
   <div class="wrapper">
     <div class="stories__content wrapper__aside">
       <h2 class="subtitle" set:html={subtitle} />
@@ -117,6 +118,28 @@ const { subtitle, tagline, ctaSubmit, storiesGalleryLabel } = Astro.props;
         }
       },
     });
+  })();
+
+  // The brown wall's parallax: how far Stories has travelled through the
+  // screen, -1 (its top just in at the bottom) → 1 (its bottom just out at
+  // the top). Read straight from its box, so it stays right whichever
+  // flow the section-slider has put the page in.
+  (function initStoriesBgParallax() {
+    const el = document.getElementById("stories");
+    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const r = el.getBoundingClientRect();
+      const p = Math.min(1, Math.max(0, (innerHeight - r.top) / (innerHeight + r.height)));
+      el.style.setProperty("--stories-bg", (p * 2 - 1).toFixed(4));
+    };
+    const queue = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    window.addEventListener("scroll", queue, { passive: true });
+    window.addEventListener("resize", queue);
+    update();
   })();
 
   // Parallax animation for the stories container

@@ -612,6 +612,11 @@ const BARS_IDLE = (() => {
       pointer-events: auto;
       cursor: none;
     }
+    /* While the scene is still forming (car change, curtain, hand-off)
+       nobody can be hovered — see lockHover() in the script. */
+    .s5-hitboxes.is-locked .s5-hitbox.is-hot {
+      pointer-events: none;
+    }
 
     /* ─── Mouse-follow play disc + floating label ──────────────────────── */
     /* No background, no border — just the SVG ring that draws itself like
@@ -852,6 +857,7 @@ const BARS_IDLE = (() => {
       uniform float uSeed;           // randomises the mask shape per run
       uniform float uTime;           // drives the mask's turbulence
       uniform vec3 uRim;             // colour of the mask's edge
+      uniform float uZoom;           // 0 → 1: the incoming car settles
       #define PI 3.1415926538
 
       // The same organic curtain as the section hand-offs
@@ -919,18 +925,14 @@ const BARS_IDLE = (() => {
         // orange band hugging the deformed edge, on the incoming side
         float rim = smoothstep(-0.35, 0.0, strength) * (1.0 - smoothstep(0.0, 0.45, strength));
 
-        // Pure zoom-IN on both layers (scale is always <= 1 so the
-        // sampling stays INSIDE the texture — we never read outside
-        // [0,1] and the image edges never leak in).
-        //   Outgoing: 1.0 → 0.92  (gently zooms in as it leaves)
-        //   Incoming: 0.92 → 1.0  (starts zoomed in, settles to native)
-        // easeOutCubic on the zoom progress = quick start, soft settle.
-        float zoomEase = 1.0 - pow(1.0 - uProgress, 3.0);
-        float scaleA = mix(1.0, 0.92, zoomEase);
-        float scaleB = mix(0.92, 1.0, zoomEase);
+        // The outgoing car keeps its size: it is only covered (a zoom
+        // tied to the mask made it jump the moment the hole opened —
+        // client, 2026-12-17). The incoming car starts a little bigger
+        // and settles, on its own eased clock (uZoom). Its scale stays
+        // <= 1 so the sampling never reads outside the texture.
+        float scaleB = mix(0.94, 1.0, uZoom);
         vec2 uvA = coverUv(vUv, uTexSizeA, uSize);
         vec2 uvB = coverUv(vUv, uTexSizeB, uSize);
-        uvA = (uvA - 0.5) * scaleA + 0.5;
         uvB = (uvB - 0.5) * scaleB + 0.5;
         vec4 a = texture2D(uTextureA, uvA);
         vec4 b = texture2D(uTextureB, uvB);
@@ -940,9 +942,12 @@ const BARS_IDLE = (() => {
         // whatever is BEHIND the canvas (the real Gallery section) shows
         // through directly. No copy-image trick.
         vec3 rgb = mix(mix(a.rgb, b.rgb, circle), a.rgb, uRevealMode);
-        // no edge at rest (progress 0 or 1): the band only exists mid-way
-        float edge = rim * step(0.001, uProgress) * step(uProgress, 0.999);
-        rgb = mix(rgb, uRim, edge * 0.9);
+        // no edge at rest (progress 0 or 1): the band only exists mid-way.
+        // Screen-blended into the photo so it reads as warm light on it,
+        // not as a solid orange line (client, 2026-12-17).
+        float edge = rim * rim * step(0.001, uProgress) * step(uProgress, 0.999);
+        vec3 glow = 1.0 - (1.0 - rgb) * (1.0 - uRim * 0.85);
+        rgb = mix(rgb, glow, edge * 0.5);
         float alpha = mix(1.0, 1.0 - circle, uRevealMode);
         gl_FragColor = vec4(rgb, alpha);
       }
@@ -977,6 +982,7 @@ const BARS_IDLE = (() => {
     let uSeed: WebGLUniformLocation | null = null;
     let uTime: WebGLUniformLocation | null = null;
     let uRim: WebGLUniformLocation | null = null;
+    let uZoom: WebGLUniformLocation | null = null;
     if (gl) {
       program = gl.createProgram()!;
       gl.attachShader(program, compile(gl.VERTEX_SHADER, VERT));
@@ -1009,6 +1015,7 @@ const BARS_IDLE = (() => {
       uSeed = gl.getUniformLocation(program, "uSeed");
       uTime = gl.getUniformLocation(program, "uTime");
       uRim = gl.getUniformLocation(program, "uRim");
+      uZoom = gl.getUniformLocation(program, "uZoom");
     }
     let maskTime = 0;
     let revealMode = 0;
@@ -1087,6 +1094,8 @@ const BARS_IDLE = (() => {
     let currentIdx = 0;
     let displayIdx = 0; // the index whose texture is currently shown at progress=0
     let progress = 0;
+    // the incoming car's settle (0 → 1), separate from the mask opening
+    let zoom = 1;
     let animFrom = 0;
     let animTo = 0;
     let animating = false;
@@ -1134,6 +1143,7 @@ const BARS_IDLE = (() => {
       gl!.uniform1f(uSeed, seed);
       gl!.uniform1f(uTime, maskTime);
       gl!.uniform3f(uRim, 250 / 255, 151 / 255, 2 / 255); // brand orange
+      gl!.uniform1f(uZoom, zoom);
       gl!.clear(gl!.COLOR_BUFFER_BIT);
 
       gl!.drawArrays(gl!.TRIANGLES, 0, 6);
@@ -1399,6 +1409,44 @@ const BARS_IDLE = (() => {
       });
     }
 
+    // The hover zones answer only once the scene has formed — car,
+    // people and titles (client, 2026-12-17): during a change the
+    // rollover fired over a half-built scene. "Forming" runs from a car
+    // change or a re-entry (setSlideInstant) until the panel titles have
+    // assembled; "held" is the controller's scrubbed hand-off, which can
+    // stop anywhere half-way.
+    const hitboxesRoot = document.querySelector<HTMLElement>("#reunions .s5-hitboxes");
+    const TITLES_FORM_MS = 1200; // animatePanelTextIn → every title has landed
+    let hoverForming = false;
+    let hoverHeld = false;
+    let hoverTimer = 0;
+    function applyHoverLock() {
+      const locked = hoverForming || hoverHeld;
+      if (locked) {
+        setCursorPlayActive(false);
+        // the browser only sends mouseleave on the next mouse move: let
+        // go of a rollover now, or its tooltip stays over the change
+        if (hotBox) leaveBox(hotBox);
+      }
+      hitboxesRoot?.classList.toggle("is-locked", locked);
+    }
+    function lockHover() {
+      window.clearTimeout(hoverTimer);
+      hoverForming = true;
+      applyHoverLock();
+    }
+    function unlockHoverIn(ms: number) {
+      window.clearTimeout(hoverTimer);
+      hoverTimer = window.setTimeout(() => {
+        hoverForming = false;
+        applyHoverLock();
+      }, ms);
+    }
+    function holdHover(hold: boolean) {
+      hoverHeld = hold;
+      applyHoverLock();
+    }
+
     // When the user clicks a chapter (in the side panel) we LOCK that
     // chapter — its person(s) stay visible and the rest disappear, even
     // after the mouse leaves any hitbox. Hovering another person
@@ -1428,6 +1476,28 @@ const BARS_IDLE = (() => {
       });
     }
 
+    // The hitbox the pointer is over, so a hover lock can let go of it.
+    let hotBox: HTMLElement | null = null;
+    function leaveBox(box: HTMLElement) {
+      hotBox = null;
+      setCursorPlayActive(false);
+      const layer = box.closest<HTMLElement>(".s5-hitbox-layer");
+      const slideIdx = Number(layer?.dataset.slide ?? -1);
+      if (slideIdx < 0) return;
+      // If a chapter is locked for this slide, fall back to it
+      // instead of showing the whole reunion again.
+      if (lockedChapter && lockedChapter.slideIdx === slideIdx) {
+        focusChapter(slideIdx, lockedChapter.chapter);
+        const lockedGroup = (slideData[slideIdx]?.people ?? []).filter(
+          (p) => p.chapter === lockedChapter!.chapter,
+        );
+        if (lockedGroup.length) updateTooltip(lockedGroup);
+        return;
+      }
+      showAllPeopleInSlide(slideIdx);
+      hideTooltip();
+    }
+
     document.querySelectorAll<HTMLElement>(".s5-hitbox").forEach((box) => {
       box.addEventListener("mouseenter", () => {
         if (!box.classList.contains("is-hot")) return;
@@ -1436,6 +1506,7 @@ const BARS_IDLE = (() => {
         const personIdx = Number(box.dataset.personIndex);
         const chapter = Number(box.dataset.chapter);
         if (slideIdx < 0 || Number.isNaN(personIdx)) return;
+        hotBox = box;
         setCursorPlayActive(true);
         focusChapter(slideIdx, chapter);
         // Build the group of every person belonging to this chapter
@@ -1447,22 +1518,9 @@ const BARS_IDLE = (() => {
         if (group.length) updateTooltip(group);
       });
       box.addEventListener("mouseleave", () => {
-        setCursorPlayActive(false);
-        const layer = box.closest<HTMLElement>(".s5-hitbox-layer");
-        const slideIdx = Number(layer?.dataset.slide ?? -1);
-        if (slideIdx < 0) return;
-        // If a chapter is locked for this slide, fall back to it
-        // instead of showing the whole reunion again.
-        if (lockedChapter && lockedChapter.slideIdx === slideIdx) {
-          focusChapter(slideIdx, lockedChapter.chapter);
-          const lockedGroup = (slideData[slideIdx]?.people ?? []).filter(
-            (p) => p.chapter === lockedChapter!.chapter,
-          );
-          if (lockedGroup.length) updateTooltip(lockedGroup);
-          return;
-        }
-        showAllPeopleInSlide(slideIdx);
-        hideTooltip();
+        // already let go of by a hover lock: the real leave comes later
+        if (hotBox !== box) return;
+        leaveBox(box);
       });
       // Click on the hitbox = play the hovered person's audio.
       box.addEventListener("click", () => {
@@ -1715,6 +1773,8 @@ const BARS_IDLE = (() => {
     function animatePanelTextIn(slideIdx: number, delay = 0) {
       const panel = panels[slideIdx];
       if (!panel) return;
+      // the titles are the last thing to form
+      unlockHoverIn(delay * 1000 + TITLES_FORM_MS);
       // City, model and VIN all type in (like the section-2 lead),
       // staggered so they build one after another. `delay` lets the
       // caller hold the start until a covering curtain has opened.
@@ -2116,6 +2176,8 @@ const targetY = reunionsEl.offsetTop + span * 0.82;
           setSlideInstant: (idx: number) => void;
           transitionTo: (idx: number) => Promise<void>;
           revealPanelText: () => void;
+          /** keep the person hover off while a scrubbed hand-off is open */
+          holdHover: (hold: boolean) => void;
         };
       };
     const rWin = window as ReunionsWin;
@@ -2123,6 +2185,8 @@ const targetY = reunionsEl.offsetTop + span * 0.82;
     function setSlideInstant(slideIdx: number) {
       const clamped = Math.max(0, Math.min(states.length - 1, slideIdx));
       const slide = states[clamped].slide;
+      // rebuilt under a curtain: hover waits for revealPanelText()
+      lockHover();
       currentIdx = slide;
       displayIdx = slide;
       animFrom = slide;
@@ -2157,6 +2221,7 @@ const targetY = reunionsEl.offsetTop + span * 0.82;
         animatePanelTextIn(to, 0);
         return Promise.resolve();
       }
+      lockHover(); // until the new titles have formed (animatePanelTextIn)
       hideAllPeopleLayers();
       hideTooltip();
       // the outgoing panel blurs its text out; it hands over to the new
@@ -2176,6 +2241,7 @@ const targetY = reunionsEl.offsetTop + span * 0.82;
           const raw = Math.min(1, (now - t0) / CAR_MS);
           // the hole starts opening right away (0.18 instead of 0)
           progress = 0.18 + 0.82 * easeInOutCubic(raw);
+          zoom = 1 - Math.pow(1 - raw, 3); // easeOutCubic: a soft landing
           maskTime = ((now - t0) / 1000) * 1.6;
           render();
           if (!arrived && raw > 0.4) {
@@ -2205,6 +2271,7 @@ const targetY = reunionsEl.offsetTop + span * 0.82;
         setSlideInstant,
         transitionTo,
         revealPanelText: () => animatePanelTextIn(currentIdx, 0),
+        holdHover,
       };
       // Skip every internal scroll/wheel/touch listener. The master
       // controller drives everything.
