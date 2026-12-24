@@ -3,11 +3,6 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { loadDeferredMedia } from "./defer-media";
 import { animateTextRandomBlur } from "./gsap-text-random-blur";
 
-type W = Window &
-  typeof globalThis & {
-    lenis?: { stop?: () => void; start?: () => void };
-  };
-
 function setImp(el: HTMLElement, prop: string, value: string) {
   el.style.setProperty(prop, value, "important");
 }
@@ -92,8 +87,22 @@ function runIntro() {
 
   intro.classList.add("is-active");
 
-  const w = window as W;
-  w.lenis?.stop?.();
+  // Wheel and touch do not move the page behind the intro. Stopping Lenis did not do it: it
+  // does not exist yet when the intro starts, and phones never have it.
+  const hold = (e: Event) => {
+    // zoom: a trackpad pinch, or two fingers (no TouchEvent on desktop Safari)
+    if (e instanceof WheelEvent && e.ctrlKey) return;
+    if ("touches" in e && (e as TouchEvent).touches.length > 1) return;
+    if (e.cancelable) e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  const holding = { capture: true, passive: false };
+  window.addEventListener("wheel", hold, holding);
+  window.addEventListener("touchmove", hold, holding);
+  const letGo = () => {
+    window.removeEventListener("wheel", hold, holding);
+    window.removeEventListener("touchmove", hold, holding);
+  };
 
   // Initial state
   setImp(brand, "opacity", "0");
@@ -352,7 +361,7 @@ function runIntro() {
       if (el < Math.max(clipDuration, brandMoveEnd) + 100) {
         requestAnimationFrame(exitFrame);
       } else {
-        w.lenis?.start?.();
+        letGo();
         swapLogos();
       }
     }
