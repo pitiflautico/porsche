@@ -845,6 +845,12 @@ export function initSectionSlider() {
       // A dialog (e.g. the story player) owns the input while it is open:
       // never change section behind it.
       if (document.body.classList.contains("is-dialog-open")) return;
+      // Behind the open side menu nothing moves: it has no scroll of its own
+      // and, unlike the dialogs, does not stop Lenis. Zooming still works.
+      if (document.getElementById("nav-side-menu")?.classList.contains("is-open")) {
+        if (!e.ctrlKey) block(e);
+        return;
+      }
       if (hand) {
         block(e);
         if (vertical(e)) handInput(e.deltaY);
@@ -945,7 +951,12 @@ export function initSectionSlider() {
         const deltaX = lastTouchX - x;
         lastTouchY = y;
         lastTouchX = x;
-        onWheel({ deltaY: delta, deltaX, preventDefault: () => e.preventDefault() } as WheelEvent);
+        onWheel({
+          deltaY: delta,
+          deltaX,
+          ctrlKey: e.touches.length > 1, // a pinch, as trackpads report it
+          preventDefault: () => e.preventDefault(),
+        } as WheelEvent);
       },
       { passive: false },
     );
