@@ -9,9 +9,12 @@
   align-items: center;
   justify-content: center;
 
-  .title {
+  .hero__title {
     position: relative;
     z-index: 2;
+  }
+
+  .title {
     opacity: 0;
   }
 

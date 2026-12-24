@@ -7,7 +7,9 @@ const { title } = Astro.props;
 ---
 
 <section id="hero" class="section section--center hero" data-section="hero">
-  <h1 class="title">{title}</h1>
+  <!-- The title comes in by itself; the scroll takes its wrapper out, so
+       neither records the other's half-way state. -->
+  <div class="hero__title"><h1 class="title">{title}</h1></div>
   <div class="hero__video-container">
     <div class="hero__video" aria-hidden="true">
       <video
@@ -204,8 +206,9 @@ const { title } = Astro.props;
     tl.set(heroVideoContainer, { autoAlpha: 0 }, 0.75);
 
     // Hero title fades + lifts during the shrink.
-    if (heroTitleEl) {
-      tl.to(heroTitleEl, { opacity: 0, y: -50, duration: 0.45 }, 0);
+    const heroTitleBox = heroTitleEl?.parentElement;
+    if (heroTitleBox) {
+      tl.to(heroTitleBox, { opacity: 0, y: -50, duration: 0.45 }, 0);
     }
 
     // (Typing of the lead text has been moved out of this scrub and
