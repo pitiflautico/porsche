@@ -23,7 +23,7 @@ const { subtitle, tagline, ctaSubmit, storiesGalleryLabel } = Astro.props;
       <p class="tagline">{tagline}</p>
       <div class="ctas">
         <button type="button" class="btn btn--primary" data-open-submit-modal>
-          <span data-split-hover="words">{ctaSubmit}</span>
+          <span data-split-hover>{ctaSubmit}</span>
         </button>
       </div>
     </div>
@@ -87,7 +87,6 @@ const { subtitle, tagline, ctaSubmit, storiesGalleryLabel } = Astro.props;
 
 <script>
   import gsap from "gsap";
-  import { createElementParallax } from "../../../utils/parallaxUtils.js";
   import {
     revealWhenVisible,
     titleIn,
@@ -133,6 +132,9 @@ const { subtitle, tagline, ctaSubmit, storiesGalleryLabel } = Astro.props;
       const r = el.getBoundingClientRect();
       const p = Math.min(1, Math.max(0, (innerHeight - r.top) / (innerHeight + r.height)));
       el.style.setProperty("--stories-bg", (p * 2 - 1).toFixed(4));
+      // the text column's lag, 0 when the section sits at the top
+      const lag = Math.min(1, Math.max(-1, -r.top / innerHeight));
+      el.style.setProperty("--stories-text", lag.toFixed(4));
     };
     const queue = () => {
       if (!raf) raf = requestAnimationFrame(update);
@@ -141,12 +143,6 @@ const { subtitle, tagline, ctaSubmit, storiesGalleryLabel } = Astro.props;
     window.addEventListener("resize", queue);
     update();
   })();
-
-  // Parallax animation for the stories container
-  createElementParallax("stories", ".stories__content", {
-    movement: 75,
-    direction: "up",
-  });
 
   (function () {
     let loaded = false;

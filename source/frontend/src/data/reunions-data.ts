@@ -30,6 +30,8 @@ export interface ReunionPerson {
   tooltipTop?: number;
   /** Custom max-height in px for this person's signature inside the tooltip. Defaults to 32. */
   signatureMaxHeight?: number;
+  /** Stands in front of the car: comes in last, once the car has settled. */
+  front?: boolean;
 }
 
 export interface ReunionBeacon {
@@ -92,7 +94,7 @@ export const reunions: Reunion[] = [
     ],
     people: [
       { name: "Miguel Esparza", tooltipLeft: 40, tooltipTop: 38, signatureMaxHeight: 40, legend: "", chapter: 1, x: 44, y: 22, width: 10, height: 54, audio: "/audios/mexico/chapter-1.mp3", quote: "", photo: "/images/cards/mexico/1.jpg" },
-      { name: "Abdón Hernández", tooltipLeft: 88.5, tooltipTop: 33.5, signatureMaxHeight: 36, legend: "", chapter: 2, x: 79, y: 22, width: 11, height: 54, audio: "/audios/mexico/chapter-2.mp3", quote: "", photo: "/images/cards/mexico/2.jpg" },
+      { name: "Abdón Hernández", front: true, tooltipLeft: 88.5, tooltipTop: 33.5, signatureMaxHeight: 36, legend: "", chapter: 2, x: 79, y: 22, width: 11, height: 54, audio: "/audios/mexico/chapter-2.mp3", quote: "", photo: "/images/cards/mexico/2.jpg" },
       { name: "Matthieu Sion", tooltipLeft: 53, tooltipTop: 35, signatureMaxHeight: 28, legend: "", chapter: 3, x: 55, y: 22, width: 11, height: 54, audio: "/audios/mexico/chapter-3.mp3", quote: "", photo: "/images/cards/mexico/3.jpg" },
       { name: "Rodrigo Baz", tooltipLeft: 66, tooltipTop: 29, signatureMaxHeight: 32, legend: "", chapter: 4, x: 67, y: 22, width: 11, height: 54, audio: "/audios/mexico/chapter-4.mp3", quote: "", photo: "/images/cards/mexico/4.jpg" },
     ],
@@ -124,10 +126,10 @@ export const reunions: Reunion[] = [
       "/images/reunions/colombia-owner-4.png",
     ],
     people: [
-      { name: "Olga Solano de Esguerra", tooltipLeft: 56, tooltipTop: 36, signatureMaxHeight: 32, legend: "", chapter: 1, x: 40, y: 22, width: 8, height: 54, audio: "/audios/colombia/chapter-1.mp3", quote: "", photo: "/images/cards/colombia/1.jpg" },
-      { name: "Camilo Esguerra", tooltipLeft: 63, tooltipTop: 34, signatureMaxHeight: 72, legend: "", chapter: 2, x: 49, y: 22, width: 9, height: 54, audio: "/audios/colombia/chapter-2.mp3", quote: "", photo: "/images/cards/colombia/2.jpg" },
-      { name: "Pablo Esguerra", tooltipLeft: 66, tooltipTop: 37.5, signatureMaxHeight: 28, legend: "", chapter: 3, x: 70, y: 22, width: 10, height: 54, audio: "/audios/colombia/chapter-3-i.mp3", quote: "", tooltipSide: "right", tooltipOffsetY: -40, photo: "/images/cards/colombia/4.jpg" },
-      { name: "Federico Esguerra", tooltipLeft: 90, tooltipTop: 38.5, signatureMaxHeight: 40, legend: "", chapter: 3, x: 80, y: 22, width: 10, height: 54, audio: "/audios/colombia/chapter-3-ii.mp3", quote: "", tooltipSide: "left", tooltipOffsetY: 40, photo: "/images/cards/colombia/3.jpg" },
+      { name: "Olga Solano de Esguerra", tooltipLeft: 56, tooltipTop: 36, signatureMaxHeight: 32, legend: "", chapter: 1, x: 43.5, y: 22, width: 7.5, height: 54, audio: "/audios/colombia/chapter-1.mp3", quote: "", photo: "/images/cards/colombia/1.jpg" },
+      { name: "Camilo Esguerra", tooltipLeft: 63, tooltipTop: 34, signatureMaxHeight: 72, legend: "", chapter: 2, x: 51.5, y: 22, width: 7.5, height: 54, audio: "/audios/colombia/chapter-2.mp3", quote: "", photo: "/images/cards/colombia/2.jpg" },
+      { name: "Pablo Esguerra", front: true, tooltipLeft: 66, tooltipTop: 37.5, signatureMaxHeight: 28, legend: "", chapter: 3, x: 70, y: 22, width: 10, height: 54, audio: "/audios/colombia/chapter-3-i.mp3", quote: "", tooltipSide: "right", tooltipOffsetY: -40, photo: "/images/cards/colombia/4.jpg" },
+      { name: "Federico Esguerra", front: true, tooltipLeft: 90, tooltipTop: 38.5, signatureMaxHeight: 40, legend: "", chapter: 3, x: 80, y: 22, width: 10, height: 54, audio: "/audios/colombia/chapter-3-ii.mp3", quote: "", tooltipSide: "left", tooltipOffsetY: 40, photo: "/images/cards/colombia/3.jpg" },
     ],
     signature: [
       "/images/reunions/signatures/colombia-signature-1-solano.svg",
@@ -166,8 +168,8 @@ export const reunions: Reunion[] = [
       { name: "Francisco Sardón", tooltipLeft: 76.5, tooltipTop: 32, signatureMaxHeight: 30, legend: "", chapter: 2, x: 81, y: 25, width: 7, height: 54, audio: "/audios/peru/chapter-2.mp3", quote: "", photo: "/images/cards/peru/2.jpg" },
       { name: "Joseline Wong", tooltipLeft: 62, tooltipTop: 35, signatureMaxHeight: 32, legend: "", chapter: 3, x: 47, y: 25, width: 14, height: 54, audio: "/audios/peru/chapter-3.mp3", quote: "", photo: "/images/cards/peru/3.jpg" },
       { name: "Julio Espinosa", tooltipLeft: 45, tooltipTop: 36, signatureMaxHeight: 24, legend: "", chapter: 3, x: 47, y: 25, width: 14, height: 54, audio: "/audios/peru/chapter-3.mp3", quote: "", photo: "/images/cards/peru/4.jpg" },
-      { name: "Victor Tejada", tooltipLeft: 84, tooltipTop: 37, signatureMaxHeight: 40, legend: "", chapter: 4, x: 89, y: 25, width: 8, height: 54, audio: "/audios/peru/chapter-4.mp3", quote: "", photo: "/images/cards/peru/5.jpg" },
-      { name: "Miguel Rodrigo", tooltipLeft: 67, tooltipTop: 28, signatureMaxHeight: 28, legend: "", chapter: 5, x: 68, y: 25, width: 10, height: 54, audio: "/audios/peru/chapter-5.mp3", quote: "", photo: "/images/cards/peru/6.jpg" },
+      { name: "Victor Tejada", front: true, tooltipLeft: 84, tooltipTop: 37, signatureMaxHeight: 40, legend: "", chapter: 4, x: 89, y: 25, width: 8, height: 54, audio: "/audios/peru/chapter-4.mp3", quote: "", photo: "/images/cards/peru/5.jpg" },
+      { name: "Miguel Rodrigo", front: true, tooltipLeft: 67, tooltipTop: 28, signatureMaxHeight: 28, legend: "", chapter: 5, x: 68, y: 25, width: 10, height: 54, audio: "/audios/peru/chapter-5.mp3", quote: "", photo: "/images/cards/peru/6.jpg" },
     ],
     signature: [
       "/images/reunions/signatures/peru-signature-1-fischer.svg",

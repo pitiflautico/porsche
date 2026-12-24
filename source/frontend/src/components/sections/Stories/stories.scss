@@ -54,6 +54,13 @@
     width: 30%;
     padding-top: 10vh;
     min-width: 420px;
+    // Scrolls a touch slower than the strip of cards beside it (client,
+    // 2026-12-23). --stories-text is set in Stories.astro from the
+    // section's box: a ScrollTrigger went stale as the section-slider
+    // moves Stories in and out of the flow. Side by side only: stacked,
+    // it would drift into the cards.
+    transform: translate3d(0, calc(var(--stories-text, 0) * 14vh), 0);
+    will-change: transform;
   }
 
   h2 {
