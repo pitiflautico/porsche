@@ -278,12 +278,18 @@ function runIntro() {
     const clipStart = 0;
     const clipDuration = OPEN_MS;
 
-    // Hide the site header until the migrating logo reaches its final slot
+    // The header (menu, CTA) fades in while the logo travels, but its own
+    // logo stays out until the travelling one is in its slot: they are
+    // then swapped without a gap. Fading the whole header in only after
+    // the travelling logo was gone read as a blink (client, 2026-12-23).
+    const HEADER_IN = 900; // ms after the curtains start opening
+    const SWAP_MS = 240;
     const siteHeader = document.querySelector<HTMLElement>("header.nav");
     if (siteHeader) {
       siteHeader.style.setProperty("opacity", "0", "important");
-      siteHeader.style.setProperty("transition", "opacity 0.35s ease", "important");
+      siteHeader.style.setProperty("transition", "opacity 0.6s ease", "important");
     }
+    if (navLogo) navLogo.style.opacity = "0";
 
     // Fire intro:complete now so the hero video starts loading/playing behind
     // (and the deferred images start loading)
@@ -292,10 +298,33 @@ function runIntro() {
     if (heroVideoWrap) heroVideoWrap.classList.add("is-ready");
 
     const t0 = performance.now();
-    let finished = false;
+    let headerShown = false;
+
+    // The header's logo appears under the travelling one, which then fades
+    // off it: same place and size, so nothing moves or dims.
+    function swapLogos() {
+      if (navLogo) navLogo.style.opacity = "";
+      gsap.to(brand!, {
+        opacity: 0,
+        duration: SWAP_MS / 1000,
+        ease: "none",
+        onUpdate() {
+          setImp(brand!, "opacity", (1 - this.progress()).toFixed(3));
+        },
+        onComplete() {
+          siteHeader?.style.removeProperty("transition");
+          introDone(intro!);
+        },
+      });
+    }
 
     function exitFrame(now: number) {
       const el = now - t0;
+
+      if (!headerShown && el >= HEADER_IN) {
+        headerShown = true;
+        siteHeader?.style.removeProperty("opacity");
+      }
 
       if (el >= brandMoveStart) {
         const bp = clamp((el - brandMoveStart) / (brandMoveEnd - brandMoveStart));
@@ -304,8 +333,13 @@ function runIntro() {
         setImp(
           brand!,
           "transform",
-          `translate(calc(-50% + ${(dx * bEase).toFixed(1)}px), calc(-50% + ${(dy * bEase).toFixed(1)}px)) scale(${sc.toFixed(4)})`,
+          `translate(calc(-50% + ${(dx * bEase).toFixed(2)}px), calc(-50% + ${(dy * bEase).toFixed(2)}px)) scale(${sc.toFixed(4)})`,
         );
+        // the growing mask leaves the logo's ends at ~60%: open it all the
+        // way, or they would jump to full white at the swap
+        const mask = `${lerp(MASK_TO, 2600, bp * bp).toFixed(0)}% 100%`;
+        setImp(brandImg!, "mask-size", mask);
+        setImp(brandImg!, "-webkit-mask-size", mask);
       }
 
       if (el >= clipStart) {
@@ -317,11 +351,9 @@ function runIntro() {
 
       if (el < Math.max(clipDuration, brandMoveEnd) + 100) {
         requestAnimationFrame(exitFrame);
-      } else if (!finished) {
-        finished = true;
+      } else {
         w.lenis?.start?.();
-        if (siteHeader) siteHeader.style.removeProperty("opacity");
-        introDone(intro);
+        swapLogos();
       }
     }
     requestAnimationFrame(exitFrame);

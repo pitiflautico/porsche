@@ -215,9 +215,10 @@ const { title } = Astro.props;
       const pinST = ScrollTrigger.create({
         trigger: "#interlude",
         start: "top top",
-        // Enough scroll for the reveal to feel deliberate; the pin also
-        // gives a beat of "finished sentence" before releasing.
-        end: "+=120%",
+        // Three lines took too long to come in over 120% (client,
+        // 2026-12-23): 70%, with a beat of "finished sentence" before
+        // releasing.
+        end: "+=70%",
         pin: true,
         pinSpacing: true,
         invalidateOnRefresh: true,
@@ -225,7 +226,7 @@ const { title } = Astro.props;
           if (!revealTl) return;
           gsap.to(revealTl, {
             progress: self.progress,
-            duration: 1,
+            duration: 0.6,
             ease: "power3.out",
             overwrite: true,
           });
@@ -234,7 +235,7 @@ const { title } = Astro.props;
 
       // The footer tagline's entrance (THERE IS NO SUBSTITUTE): chars come
       // in from above and below, fade in and de-blur, in a loosely random
-      // order — still driven by the scroll. It fills ~75% of the pinned
+      // order — still driven by the scroll. It fills ~70% of the pinned
       // scroll, so there is a short hold on the full sentence.
       // Words keep their chars together so the lines never break apart.
       gsap.set(leadEl, { autoAlpha: 1 });
@@ -242,7 +243,7 @@ const { title } = Astro.props;
         type: "words,chars",
         charsClass: "lead__char",
       });
-      revealTl = titleScrub(split.chars as HTMLElement[], { span: 0.75 });
+      revealTl = titleScrub(split.chars as HTMLElement[], { span: 0.7 });
       revealTl.progress(pinST.progress);
     }
 

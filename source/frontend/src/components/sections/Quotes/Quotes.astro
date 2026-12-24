@@ -394,7 +394,7 @@ const country6 = t(locale, "quotes.6.country");
   }
 
   // Each .quote__image enters like a postcard arriving from a flat plane:
-  // tilted back on the X axis + blurred + slightly smaller, then settles
+  // tilted on the X axis + blurred + slightly smaller, then settles
   // flush to the camera, sharp and rectangular. Once landed, two parallax
   // layers run at different speeds:
   //   - The frame (.quote__image) drifts up at its own speed.
@@ -407,7 +407,7 @@ const country6 = t(locale, "quotes.6.country");
     // The client asked for a bend that READS (a flexible sheet) and for a
     // slower photo inside its mask: the arc stays on after the photo has
     // faded in (see curveEnd) and the inner drift is wider.
-    const CURVE_MAX = 1.25; // radians of arc at the start of the entrance
+    const CURVE_MAX = 1.15; // slope (radians) at the start of the entrance
     const INNER_DRIFT = 0.075; // ± fraction of the frame height
     const proxy = (init: number, set: (v: number) => void) => {
       let value = init;
@@ -457,33 +457,19 @@ const country6 = t(locale, "quotes.6.country");
       // a strip of it was visible: it enters from 90% to 20% instead, so
       // the whole entrance is seen.
       const isFinal = picture.classList.contains("quote__image--6");
-      const [FROM, TO, CURVE_TO] = isFinal ? [0.9, 0.2, 0.2] : [0.99, 0.72, 0.45];
+      const [FROM, TO, CURVE_TO] = isFinal ? [0.9, 0.2, 0.2] : [0.99, 0.72, 0.25];
       const entStart = () => Math.max(0, docTop(picture) - innerHeight * FROM);
       const entEnd = () => Math.max(1, docTop(picture) - innerHeight * TO);
       const curveEnd = () => Math.max(1, docTop(picture) - innerHeight * CURVE_TO);
 
-      // True unroll: clip-path masks the image from the top down (so
-      // the bottom edge appears first, then the rest "rolls out"), plus
-      // a tilt + slight scaleY + blur that resolve as the image lands.
-      // That combination reads as paper unfurling, not a flat resize.
-      // True unroll: mask recedes from the BOTTOM (the top edge of the
-      // image emerges first, then the rest unfolds downward — like a
-      // blind dropping from a roller). Add a small rotateX + scaleY +
-      // blur that all resolve as the unroll completes, so it reads as
-      // paper unfurling, not a flat resize.
-      // Image starts small, far back in the depth, lying face-DOWN on
-      // a horizontal plane and pinned by its top edge — we only see
-      // the line of its upper border from the front. As the user
-      // scrolls, the bottom edge rotates DOWN toward the viewer and
-      // the card unfurls from TOP to BOTTOM (because the top is
-      // anchored by transformOrigin: center top). At the same time it
-      // grows from scale 0.6 → 1 and pulls forward in z, so it reads
-      // as "coming up from the back, unrolling top-down, landing flat
-      // and frontal".
+      // The photo comes up slightly tilted towards the viewer at the
+      // bottom, the same way its sheet bends (see curved-image.ts), a bit
+      // smaller and blurred, and lands flat, sharp and frontal. The top
+      // edge is the hinge.
       gsap.fromTo(
         picture,
         {
-          rotateX: -34,
+          rotateX: 10,
           z: -55,
           scale: 0.93,
           opacity: 0,

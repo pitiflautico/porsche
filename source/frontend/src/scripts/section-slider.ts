@@ -50,8 +50,18 @@ type Lenis = {
   start?: () => void;
   on?: (e: string, cb: () => void) => void;
 };
+type GallerySlider = {
+  /** start a scrubbed change: 0 = photo 1 → 2, 1 = back from the current */
+  open(at: 0 | 1): void;
+  scrub(p: number): void;
+  close(landed: boolean): void;
+};
 type SliderWin = Window &
-  typeof globalThis & { reunionsSlider?: ReunionsSlider; lenis?: Lenis };
+  typeof globalThis & {
+    reunionsSlider?: ReunionsSlider;
+    gallerySlider?: GallerySlider;
+    lenis?: Lenis;
+  };
 
 export function initSectionSlider() {
   const quotesEl = document.getElementById("testimonials");
@@ -130,8 +140,12 @@ export function initSectionSlider() {
     function lockScroll(lock: boolean) {
       const html = document.documentElement;
       const body = document.body;
+      // On <html> only: it is what locks the viewport. With both hidden,
+      // <body> becomes a scroll box of its own and every sticky element
+      // sticks to it instead: SUBSTITUTE vanished in one frame when its
+      // exit began (client, 2026-12-23).
       html.style.overflow = lock ? "hidden" : "";
-      body.style.overflow = lock ? "hidden" : "";
+      body.style.overflow = "";
       // iOS Safari IGNORES overflow:hidden for touch scrolling — the page
       // keeps rubber-banding behind a "locked" slide. touch-action:none +
       // overscroll-behavior:none actually stop the native touch scroll, so
@@ -226,9 +240,11 @@ export function initSectionSlider() {
     // Last car ⇄ Gallery (exit), the same played backwards:
     //   0 → swap  the curtain closes over the last car, full screen down
     //             to black, the people and texts going first;
-    //   swap → 1  the gallery comes up from below in a small square mask
-    //             that grows to full screen: the hero video's exit,
-    //             reversed.
+    //   swap → 1  the gallery comes up from below in a narrow frame that
+    //             opens to the full width and settles softly; the scroll
+    //             then turns photo 1 into photo 2, and past the end it
+    //             goes on down to Stories by itself: the wheel never
+    //             meets a dead stretch (client, 2026-12-23).
     // Without WebGL, or with reduced motion, the plain curtain is used.
     type HandOff = {
       swap: number;
@@ -238,6 +254,8 @@ export function initSectionSlider() {
       lag(p: number): number;
       /** the curtain is on screen at p: keep drawing it at rest */
       flames(p: number): boolean;
+      /** past its end the page simply scrolls on: no pause there */
+      flowsOn?: boolean;
       begin(from: 0 | 1): void;
       render(p: number): void;
       finish(at: 0 | 1): void;
@@ -275,12 +293,14 @@ export function initSectionSlider() {
     let handDir = 0; // sign of the last input
     // ended where it began from a mere nudge: no cooldown after it
     let handQuiet = false;
+    let handOver = 0; // wheel px pushed past the end of a flowsOn hand-off
 
     const people = reunionsEl!.querySelector<HTMLElement>(".s5-people-layers");
     const panels = reunionsEl!.querySelector<HTMLElement>(".s5-panels");
     const canHand = () =>
       !!blob && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let panelsIn = false;
+    let hoverHold = false;
 
     function setPanels(on: boolean) {
       if (on === panelsIn) return;
@@ -303,6 +323,15 @@ export function initSectionSlider() {
       blob!.setProgress(open, 1.2 + q * 3.2 + flame);
       if (people) gsap.set(people, { autoAlpha: Math.min(1, Math.max(0, (q - 0.5) / 0.35)) });
       setPanels(q > 0.75);
+      // Coming in, the rollover answers as soon as the scene has formed
+      // (people in, curtain past the corners), not at the very end of the
+      // scroll. Leaving, it stays off from the first push.
+      const entering = hand === subst ? handFrom === 0 : handFrom === 1;
+      const hold = !entering || q < 0.85;
+      if (hold !== hoverHold) {
+        hoverHold = hold;
+        slider.holdHover?.(hold);
+      }
     }
 
     // ---- SUBSTITUTE ⇄ Reunions
@@ -428,30 +457,44 @@ export function initSectionSlider() {
     };
 
     // ---- Last car ⇄ Gallery
-    const EXIT_SWAP = CURTAIN_SCREENS / (CURTAIN_SCREENS + PHOTO_SCREENS);
+    const RISE_SCREENS = 1.7; // the gallery comes up
+    const TURN_SCREENS = 1; // photo 1 → 2
+    const EXIT_SCREENS = CURTAIN_SCREENS + RISE_SCREENS + TURN_SCREENS;
+    const EXIT_SWAP = CURTAIN_SCREENS / EXIT_SCREENS;
+    // Photo 2 starts opening over the last, slow stretch of the rise, so
+    // the landing never reads as a stop.
+    const RISE_END = RISE_SCREENS / (RISE_SCREENS + TURN_SCREENS);
+    const TURN_FROM = RISE_END * 0.86;
     let exitSide: "reunions" | "gallery" = "reunions";
     let galleryTl: gsap.core.Timeline | null = null;
     const galleryGrid = galleryEl!.querySelector<HTMLElement>(".gallery-grid");
     const galleryNav = galleryEl!.querySelectorAll<HTMLElement>(".modal-nav");
 
-    // The hero video's exit (Hero.astro) reversed, coming up from below:
-    // a top-anchored half-size frame with square corners rises into place
-    // over the first 73% and opens to full screen over the last 60%.
-    // Linear like the hero: the smoothing comes from the scroll lag.
+    // A frame half as wide as the screen comes up from below and opens to
+    // the full width. It is full height, so there is never black under
+    // the photo, and it lands on a long ease-out: linear, it braked dead
+    // (client, 2026-12-23).
     function buildGalleryTl(): gsap.core.Timeline | null {
       if (!galleryGrid) return null;
       const tl = gsap.timeline({ paused: true, defaults: { ease: "none" } });
-      tl.fromTo(galleryGrid, { yPercent: 110 }, { yPercent: 0, duration: 0.73 }, 0);
+      tl.fromTo(galleryGrid, { yPercent: 100 }, { yPercent: 0, duration: 1, ease: "sine.out" }, 0);
       tl.fromTo(
         galleryGrid,
-        { clipPath: "inset(0% 25% 50% 25%)" },
-        { clipPath: "inset(0% 0% 0% 0%)", duration: 0.6 },
-        0.4,
+        { clipPath: "inset(0% 25% 0% 25%)" },
+        { clipPath: "inset(0% 0% 0% 0%)", duration: 0.85, ease: "sine.inOut" },
+        0.15,
       );
       tl.fromTo(galleryNav, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.2 }, 0.8);
       return tl;
     }
-    function dropGalleryTl() {
+    // g = 0 → 1 over the gallery's part: the rise, then the photo change.
+    function drawGallery(g: number) {
+      galleryTl?.progress(Math.min(1, g / RISE_END));
+      const t = Math.min(1, Math.max(0, (g - TURN_FROM) / (1 - TURN_FROM)));
+      w.gallerySlider?.scrub(easeSine(t));
+    }
+    function dropGalleryTl(landed: boolean) {
+      w.gallerySlider?.close(landed);
       if (!galleryTl) return;
       galleryTl.progress(1).kill();
       galleryTl = null;
@@ -477,11 +520,12 @@ export function initSectionSlider() {
       window.scrollTo(0, galleryTop()); // Lenis is stopped: native
       galleryParallax();
       galleryTl ??= buildGalleryTl();
+      w.gallerySlider?.open(0); // (already open when turning back)
     }
     function exitRender(p: number) {
       if (p < EXIT_SWAP) {
         if (exitSide !== "reunions") {
-          galleryTl?.progress(0);
+          drawGallery(0);
           exitShowReunions();
         }
         const q = 1 - p / EXIT_SWAP;
@@ -491,11 +535,12 @@ export function initSectionSlider() {
         return;
       }
       if (exitSide !== "gallery") exitShowGallery();
-      galleryTl?.progress((p - EXIT_SWAP) / (1 - EXIT_SWAP));
+      drawGallery((p - EXIT_SWAP) / (1 - EXIT_SWAP));
     }
     const exit: HandOff = {
       swap: EXIT_SWAP,
-      screens: CURTAIN_SCREENS + PHOTO_SCREENS,
+      screens: EXIT_SCREENS,
+      flowsOn: true,
       lag: (p) => (p < EXIT_SWAP ? LAG_CURTAIN : LAG_PHOTO),
       flames: (p) => p <= EXIT_SWAP,
       begin(from) {
@@ -507,7 +552,8 @@ export function initSectionSlider() {
         } else {
           exitSide = "gallery";
           galleryTl = buildGalleryTl();
-          galleryTl?.progress(1);
+          w.gallerySlider?.open(1); // the photo on screen turns back first
+          drawGallery(1);
         }
       },
       render: exitRender,
@@ -517,11 +563,11 @@ export function initSectionSlider() {
           canvasEl!.style.opacity = "0";
           if (people) gsap.set(people, { clearProps: "opacity,visibility" });
           setPanels(true);
-          dropGalleryTl();
+          dropGalleryTl(false);
           mode = "reunions"; // the page stays locked
         } else {
           if (exitSide !== "gallery") exitShowGallery();
-          dropGalleryTl();
+          dropGalleryTl(true);
           // Reunions is hidden now: leave its people and panels visible
           // for the next way in (a curtain types the text in again).
           if (people) gsap.set(people, { clearProps: "opacity,visibility" });
@@ -543,7 +589,9 @@ export function initSectionSlider() {
       const dt = handLastT ? Math.min(0.05, (now - handLastT) / 1000) : 1 / 60;
       handLastT = now;
       handShown += (handTarget - handShown) * (1 - Math.exp(-dt / h.lag(handShown)));
-      if (Math.abs(handTarget - handShown) < 0.0015) handShown = handTarget;
+      // where the page scrolls on, don't wait for the lag's invisible tail
+      const near = h.flowsOn && handTarget === 1 ? 0.02 : 0.0015;
+      if (Math.abs(handTarget - handShown) < near) handShown = handTarget;
       h.render(handShown);
       if (handShown === handTarget && (handTarget === 0 || handTarget === 1)) {
         handEnd(handTarget);
@@ -563,7 +611,9 @@ export function initSectionSlider() {
     function handInput(delta: number) {
       if (!hand) return;
       const dist = window.innerHeight * hand.screens; // wheel px for 0 → 1
-      handTarget = Math.min(1, Math.max(0, handTarget + delta / dist));
+      const wanted = handTarget + delta / dist;
+      handTarget = Math.min(1, Math.max(0, wanted));
+      handOver = hand.flowsOn && wanted > 1 ? handOver + (wanted - 1) * dist : 0;
       handPushed += Math.abs(delta);
       if (delta) handDir = Math.sign(delta);
       // pushed back to where it began while still next to it (a nudge,
@@ -594,6 +644,8 @@ export function initSectionSlider() {
       handQuiet = false;
       handT0 = performance.now();
       handTarget = handShown = from;
+      handOver = 0;
+      hoverHold = true;
       slider.holdHover?.(true);
       resetOverscroll();
       lockScroll(true);
@@ -606,13 +658,20 @@ export function initSectionSlider() {
       window.clearTimeout(handSnap);
       const h = hand;
       hand = null;
+      hoverHold = false;
       slider.holdHover?.(false);
       blob!.setRim(null);
       canvasEl!.style.opacity = "0";
       h?.finish(at);
-      // the trackpad's inertia must not carry on into the next car (a
-      // nudge that closed again has none)
-      if (!handQuiet) {
+      if (at === 1 && h?.flowsOn && !handQuiet) {
+        // carry on down with what was scrolled past the end meanwhile
+        cooldown = 0;
+        settling = false;
+        const over = Math.min(handOver, window.innerHeight * 0.8);
+        if (over > 1) smoothTo(galleryTop() + over);
+      } else if (!handQuiet) {
+        // the trackpad's inertia must not carry on into the next car (a
+        // nudge that closed again has none)
         cooldown = performance.now() + 600;
         settling = true;
         settleDir = handDir;

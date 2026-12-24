@@ -271,6 +271,7 @@ const BARS_IDLE = (() => {
               tooltipSide: p.tooltipSide ?? "",
               tooltipOffsetY: p.tooltipOffsetY ?? 0,
               x: p.x, y: p.y, w: p.width, h: p.height,
+              front: p.front ?? false,
             })),
           })),
         )}
@@ -496,13 +497,23 @@ const BARS_IDLE = (() => {
       height: 100%;
       object-fit: cover;
       opacity: 0;
-      /* Fade only: people keep their size and position as they appear and
-         disappear (client, as on porschereunions.com). No scale/translate. */
+      /* Fade only: people never move on their own (client, as on
+         porschereunions.com). During a car change their layer follows the
+         car's zoom, so both stay in register — see transitionTo(). */
       transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1);
       user-select: none;
     }
     .s5-person-img.is-active {
       opacity: 1;
+    }
+    /* Car change: each person comes in at their own turn (--enter, set by
+       transitionTo). The layer itself must not fade on top of that. */
+    .s5-people-layer.is-entering {
+      transition: none;
+      will-change: transform;
+    }
+    .s5-people-layer.is-entering .s5-person-img.is-active {
+      transition: opacity 0.7s cubic-bezier(0.33, 0, 0.3, 1) var(--enter, 0ms);
     }
     /* Tooltip — no box, just text + signature floating over the photo.
        Matches .reunion__tooltip from the real design. */
@@ -1249,6 +1260,8 @@ const BARS_IDLE = (() => {
       tooltipTop: number;
       tooltipSide: string;
       tooltipOffsetY: number;
+      x: number;
+      front: boolean;
     };
     type SlideData = { id: string; chapters: number; people: PersonData[] };
     const slideData: SlideData[] = JSON.parse(
@@ -1357,6 +1370,17 @@ const BARS_IDLE = (() => {
     let mouseX = 0, mouseY = 0;
     let discX = 0, discY = 0;       // play disc — fast follow
     let labelX = 0, labelY = 0;     // label — slightly laggier
+    // true while a mouse is over the page: a tap also sends mousemove, and
+    // its last point must not open a rollover later
+    let mouseSeen = false;
+    const trackMouse = (e: PointerEvent) => {
+      mouseSeen = e.pointerType !== "touch";
+    };
+    window.addEventListener("pointermove", trackMouse);
+    window.addEventListener("pointerdown", trackMouse);
+    document.documentElement.addEventListener("mouseleave", () => {
+      mouseSeen = false;
+    });
     window.addEventListener("mousemove", (e) => {
       mouseX = e.clientX;
       mouseY = e.clientY;
@@ -1428,7 +1452,16 @@ const BARS_IDLE = (() => {
         // go of a rollover now, or its tooltip stays over the change
         if (hotBox) leaveBox(hotBox);
       }
+      const wasLocked = hitboxesRoot?.classList.contains("is-locked") ?? false;
       hitboxesRoot?.classList.toggle("is-locked", locked);
+      // A pointer already resting on a person gets the rollover now: the
+      // browser sends no mouseenter until it moves (client, 2026-12-23).
+      if (wasLocked && !locked && mouseSeen) {
+        const box = document
+          .elementFromPoint(mouseX, mouseY)
+          ?.closest<HTMLElement>(".s5-hitbox");
+        if (box) enterBox(box);
+      }
     }
     function lockHover() {
       window.clearTimeout(hoverTimer);
@@ -1498,25 +1531,27 @@ const BARS_IDLE = (() => {
       hideTooltip();
     }
 
+    function enterBox(box: HTMLElement) {
+      if (hotBox === box || !box.classList.contains("is-hot")) return;
+      const layer = box.closest<HTMLElement>(".s5-hitbox-layer");
+      const slideIdx = Number(layer?.dataset.slide ?? -1);
+      const personIdx = Number(box.dataset.personIndex);
+      const chapter = Number(box.dataset.chapter);
+      if (slideIdx < 0 || Number.isNaN(personIdx)) return;
+      hotBox = box;
+      setCursorPlayActive(true);
+      focusChapter(slideIdx, chapter);
+      // Build the group of every person belonging to this chapter
+      // (one for solo chapters, two for shared ones). Tooltip shows
+      // both names + both signatures when shared.
+      const group = (slideData[slideIdx]?.people ?? []).filter(
+        (p) => p.chapter === chapter,
+      );
+      if (group.length) updateTooltip(group);
+    }
+
     document.querySelectorAll<HTMLElement>(".s5-hitbox").forEach((box) => {
-      box.addEventListener("mouseenter", () => {
-        if (!box.classList.contains("is-hot")) return;
-        const layer = box.closest<HTMLElement>(".s5-hitbox-layer");
-        const slideIdx = Number(layer?.dataset.slide ?? -1);
-        const personIdx = Number(box.dataset.personIndex);
-        const chapter = Number(box.dataset.chapter);
-        if (slideIdx < 0 || Number.isNaN(personIdx)) return;
-        hotBox = box;
-        setCursorPlayActive(true);
-        focusChapter(slideIdx, chapter);
-        // Build the group of every person belonging to this chapter
-        // (one for solo chapters, two for shared ones). Tooltip shows
-        // both names + both signatures when shared.
-        const group = (slideData[slideIdx]?.people ?? []).filter(
-          (p) => p.chapter === chapter,
-        );
-        if (group.length) updateTooltip(group);
-      });
+      box.addEventListener("mouseenter", () => enterBox(box));
       box.addEventListener("mouseleave", () => {
         // already let go of by a hover lock: the real leave comes later
         if (hotBox !== box) return;
@@ -2187,6 +2222,7 @@ const targetY = reunionsEl.offsetTop + span * 0.82;
       const slide = states[clamped].slide;
       // rebuilt under a curtain: hover waits for revealPanelText()
       lockHover();
+      endEntering();
       currentIdx = slide;
       displayIdx = slide;
       animFrom = slide;
@@ -2207,9 +2243,40 @@ const targetY = reunionsEl.offsetTop + span * 0.82;
 
     // Car → car without going through black (client, 2026-12-10): the
     // next car opens over the current one through the organic curtain,
-    // its edge glowing orange. The current people fade out in place,
-    // the panel text swaps, and the new people fade in as it settles.
+    // its edge glowing orange. The current people fade out in place and
+    // the panel text swaps. The new people come in one by one from left to
+    // right: those behind the car while it settles, their layer scaled
+    // with it so they never slide against each other, then those in front,
+    // once it is still (client, 2026-12-23).
     const CAR_MS = 1500;
+    const PEOPLE_AT = 0.4; // share of CAR_MS at which the first one starts
+    const PERSON_STEP = 130; // ms between one person and the next
+    const PERSON_FADE = 700; // the CSS fade of .is-entering
+    // the car's zoom has less than 0.1% left from here on
+    const FRONT_FROM = 0.78 * CAR_MS - PEOPLE_AT * CAR_MS;
+    // Sets each person's turn; returns when the last one is in (ms).
+    function stagePeople(slideIdx: number): number {
+      const people = (slideData[slideIdx]?.people ?? []).map((p, i) => ({ ...p, i }));
+      const order = people.sort(
+        (a, b) =>
+          Number(a.front) - Number(b.front) || a.x - b.x || a.tooltipLeft - b.tooltipLeft,
+      );
+      const imgs = peopleLayers[slideIdx]?.querySelectorAll<HTMLElement>(".s5-person-img");
+      let at = -PERSON_STEP;
+      for (const p of order) {
+        at = Math.max(at + PERSON_STEP, p.front ? FRONT_FROM : 0);
+        imgs?.[p.i]?.style.setProperty("--enter", `${Math.round(at)}ms`);
+      }
+      return at + PERSON_FADE;
+    }
+    let enterTimer = 0;
+    function endEntering() {
+      window.clearTimeout(enterTimer);
+      peopleLayers.forEach((l) => {
+        l.classList.remove("is-entering");
+        l.style.transform = "";
+      });
+    }
     function transitionTo(stateIdx: number): Promise<void> {
       const clamped = Math.max(0, Math.min(states.length - 1, stateIdx));
       const to = states[clamped].slide;
@@ -2221,7 +2288,8 @@ const targetY = reunionsEl.offsetTop + span * 0.82;
         animatePanelTextIn(to, 0);
         return Promise.resolve();
       }
-      lockHover(); // until the new titles have formed (animatePanelTextIn)
+      lockHover(); // until people and titles have formed
+      endEntering();
       hideAllPeopleLayers();
       hideTooltip();
       // the outgoing panel blurs its text out; it hands over to the new
@@ -2244,12 +2312,26 @@ const targetY = reunionsEl.offsetTop + span * 0.82;
           zoom = 1 - Math.pow(1 - raw, 3); // easeOutCubic: a soft landing
           maskTime = ((now - t0) / 1000) * 1.6;
           render();
-          if (!arrived && raw > 0.4) {
+          // same magnification as the shader's scaleB
+          const layer = peopleLayers[to];
+          if (layer) {
+            const s = 1 / (0.94 + 0.06 * zoom);
+            layer.style.transform = raw < 1 ? `scale(${s.toFixed(5)})` : "";
+          }
+          if (!arrived && raw > PEOPLE_AT) {
             arrived = true;
+            const peopleMs = stagePeople(to);
+            layer?.classList.add("is-entering");
+            // start from hidden, or the turns would not be seen
+            void layer?.offsetWidth;
             hidePanelText(to);
             panels.forEach((p, i) => p.classList.toggle("is-active", i === to));
             updatePanelToPerson(to, states[clamped].personIdx);
             animatePanelTextIn(to);
+            // the rollover answers as soon as the last of them is in
+            const formed = Math.max(TITLES_FORM_MS, peopleMs - 150);
+            enterTimer = window.setTimeout(endEntering, formed);
+            unlockHoverIn(formed);
           }
           if (raw < 1) {
             requestAnimationFrame(tick);

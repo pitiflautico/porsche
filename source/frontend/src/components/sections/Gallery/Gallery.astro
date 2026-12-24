@@ -111,6 +111,28 @@ const GalleryItems = galleryPhotos.map((p) => ({
     floodlight?: { trackClick(el: string): void };
   };
 
+  type GalleryWin = typeof window & {
+    gallerySlider?: {
+      /** start a scrubbed change: 0 = photo 1 → 2, 1 = back from the current */
+      open(at: 0 | 1): void;
+      scrub(p: number): void;
+      close(landed: boolean): void;
+    };
+  };
+  type Drag = {
+    id: number;
+    x0: number;
+    y0: number;
+    lastX: number;
+    lastT: number;
+    v: number;
+    on: boolean;
+    sign: number;
+    from: number;
+    to: number;
+    tl: gsap.core.Timeline | null;
+  };
+
   function initGallery() {
     const section = document.querySelector<HTMLElement>("#gallery");
     if (!section) return;
@@ -126,6 +148,10 @@ const GalleryItems = galleryPhotos.map((p) => ({
     // Initial state: only the first slide is visible.
     let currentIdx = 0;
     let isAnimating = false;
+    const area = section.querySelector<HTMLElement>(".slider-gallery");
+    let drag: Drag | null = null;
+    // the arrow change or released drag now playing by itself
+    let running: gsap.core.Animation | null = null;
     // Each slide is a full-bleed layer; the photo lives in its
     // .image-placeholder, which is what moves / zooms (the <img> keeps its
     // own centring transform). No slide is ever scaled: the old scaleX
@@ -216,9 +242,55 @@ const GalleryItems = galleryPhotos.map((p) => ({
       isAnimating = true;
       const from = currentIdx;
       const tl = buildChange(from, newIdx, direction === "next" ? 1 : -1, EASE);
-      tl.eventCallback("onComplete", () => settleChange(tl, from, newIdx, true));
+      tl.eventCallback("onComplete", () => {
+        running = null;
+        settleChange(tl, from, newIdx, true);
+      });
+      running = tl;
       tl.play();
     }
+
+    // The section-slider scrubs one change with the page scroll as the
+    // gallery comes in (photo 1 → 2; client, 2026-12-23): the same change
+    // as the arrows, driven from outside.
+    let scrubbed: { tl: gsap.core.Timeline; from: number; to: number } | null = null;
+    (window as GalleryWin).gallerySlider = {
+      open(at) {
+        if (scrubbed) return;
+        // an arrow's or a drag's change still running: land it first
+        running?.progress(1);
+        running = null;
+        if (drag?.tl) {
+          // still held: put its photo back before the scroll takes over
+          drag.tl.progress(0);
+          settleChange(drag.tl, drag.from, drag.to, false);
+        }
+        drag = null;
+        area?.classList.remove("is-dragging");
+        let from = 0;
+        if (at === 1) from = wrap(currentIdx - 1);
+        else if (currentIdx !== 0) {
+          slides.forEach((s, i) => s.classList.toggle("is-active", i === 0));
+          currentIdx = 0;
+        }
+        const to = wrap(from + 1);
+        isAnimating = true;
+        const tl = buildChange(from, to, 1, "none");
+        scrubbed = { tl, from, to };
+        this.scrub(at);
+      },
+      scrub(p) {
+        if (!scrubbed) return;
+        scrubbed.tl.progress(p);
+        showDesc(p > 0.5 ? scrubbed.to : scrubbed.from);
+      },
+      close(landed) {
+        if (!scrubbed) return;
+        const { tl, from, to } = scrubbed;
+        scrubbed = null;
+        settleChange(tl, from, to, landed);
+      },
+    };
 
     const gtw = window as GallTW;
     function gallGA4(direction: string) {
@@ -250,25 +322,10 @@ const GalleryItems = galleryPhotos.map((p) => ({
     // site (client, 2026-12-17). The same change as the arrows, but the
     // mask follows the pointer; let go past a fifth of the way, or with a
     // flick, and it carries on — otherwise it slides back.
-    const area = section.querySelector<HTMLElement>(".slider-gallery");
     const DRAG_START = 8; // px before a press becomes a drag
     const DRAG_FULL = 0.6; // share of the width that opens the mask fully
     const DRAG_COMMIT = 0.2; // progress past which a release completes it
     const FLICK = 0.5; // px/ms
-    type Drag = {
-      id: number;
-      x0: number;
-      y0: number;
-      lastX: number;
-      lastT: number;
-      v: number;
-      on: boolean;
-      sign: number;
-      from: number;
-      to: number;
-      tl: gsap.core.Timeline | null;
-    };
-    let drag: Drag | null = null;
 
     function dragTo(d: Drag, dx: number) {
       const sign = dx < 0 ? 1 : -1; // dragging left brings the next photo
@@ -305,11 +362,14 @@ const GalleryItems = galleryPhotos.map((p) => ({
       const flick = moving && Math.abs(d.v) > FLICK && Math.sign(-d.v) === d.sign;
       // a cancelled or lost pointer (the section left mid-drag) goes back
       const land = e.type === "pointerup" && (p > DRAG_COMMIT || flick);
-      gsap.to(tl, {
+      running = gsap.to(tl, {
         progress: land ? 1 : 0,
         duration: Math.max(0.3, DURATION * (land ? 1 - p : p)),
         ease: "power3.out",
-        onComplete: () => settleChange(tl, d.from, d.to, land),
+        onComplete: () => {
+          running = null;
+          settleChange(tl, d.from, d.to, land);
+        },
       });
       if (land) {
         const dir = d.sign > 0 ? "next" : "prev";

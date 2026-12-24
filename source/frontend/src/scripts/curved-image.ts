@@ -3,13 +3,17 @@
 //
 // The frame keeps its layout box; the visible photo is rebuilt from N
 // horizontal strips, each a band of the same image. Every strip sits on
-// an arc around a horizontal axis (convex: the middle is nearest), so in
-// perspective the sides of the photo bow — a sheet slightly curved that
-// flattens as `curve` goes to 0. The same strips carry an inner offset,
+// an arc around a horizontal axis: the top edge hangs upright at the back
+// and the sheet sweeps forward towards its bottom edge, like a ramp. In
+// perspective the photo's sides start straight at the top and flare out
+// below (client's red outline, 2026-12-23; it used to bulge the other
+// way). The bend sits in the upper part of the photo, the one on screen
+// while it comes up; below it the sheet goes on straight. It flattens as
+// `curve` goes to 0, its top edge never leaving its place. The same strips carry an inner offset,
 // which gives the in-mask parallax (the photo drifts inside its frame).
 //
 //   const ci = createCurvedImage(picture)
-//   ci.setCurve(0.8)   // total arc in radians (0 = flat)
+//   ci.setCurve(0.8)   // slope the sheet reaches, in radians (0 = flat)
 //   ci.setShift(0.04)  // inner drift, fraction of the frame height
 // ============================================
 
@@ -37,6 +41,7 @@ export function createCurvedImage(
   // expose the frame's edge
   const overscan = opts.overscan ?? 1.26;
   const cs = getComputedStyle(img);
+  const frameCs = getComputedStyle(frame);
 
   const stage = document.createElement("div");
   stage.className = "ci-stage";
@@ -45,6 +50,7 @@ export function createCurvedImage(
     position: "absolute",
     inset: "0",
     perspective: "1100px",
+    perspectiveOrigin: "50% 0%", // the top edge stays put as it bends
     pointerEvents: "none",
   });
 
@@ -89,6 +95,15 @@ export function createCurvedImage(
     });
 
     strip.appendChild(clone);
+    // the frame's rounded corners, on the sheet itself: bent, it reaches
+    // past the frame
+    if (i === 0) {
+      strip.style.borderTopLeftRadius = frameCs.borderTopLeftRadius;
+      strip.style.borderTopRightRadius = frameCs.borderTopRightRadius;
+    } else if (i === N - 1) {
+      strip.style.borderBottomLeftRadius = frameCs.borderBottomLeftRadius;
+      strip.style.borderBottomRightRadius = frameCs.borderBottomRightRadius;
+    }
     stage.appendChild(strip);
     strips.push(strip);
     clones.push(clone);
@@ -106,16 +121,23 @@ export function createCurvedImage(
     raf = 0;
     const H = frame.clientHeight || 1;
     const theta = curve;
-    const R = theta > 1e-4 ? H / theta : 0;
+    // length of the bend, from the top edge down
+    const L = Math.min(innerHeight * 0.45, H * 0.7);
+    const R = theta > 1e-4 ? L / theta : 0;
+    // The top hangs a little behind the frame's plane and the sheet comes
+    // through it as it sweeps forward, so it flares wider than the frame.
+    const back = R * (1 - Math.cos(theta)) * 0.8;
+    frame.style.overflow = R ? "visible" : "";
     for (let i = 0; i < N; i++) {
-      const s = (i + 0.5) / N - 0.5; // −0.5 … 0.5
+      const s = (i + 0.5) / N; // 0 (top) … 1 (bottom)
       if (R) {
-        const a = s * theta;
         const y0 = s * H;
-        const y = R * Math.sin(a);
-        const z = -R * (1 - Math.cos(a));
+        const a = Math.min(1, y0 / L) * theta; // slope of the sheet here
+        const past = Math.max(0, y0 - L); // straight on after the bend
+        const y = R * Math.sin(a) + past * Math.cos(theta);
+        const z = R * (1 - Math.cos(a)) + past * Math.sin(theta) - back;
         strips[i].style.transform =
-          `translate3d(0, ${(y - y0).toFixed(2)}px, ${z.toFixed(2)}px) rotateX(${(-a).toFixed(4)}rad)`;
+          `translate3d(0, ${(y - y0).toFixed(2)}px, ${z.toFixed(2)}px) rotateX(${a.toFixed(4)}rad)`;
       } else {
         strips[i].style.transform = "";
       }
