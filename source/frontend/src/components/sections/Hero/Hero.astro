@@ -25,6 +25,7 @@ const { title } = Astro.props;
 </section>
 <script>
   import gsap from "gsap";
+  import type Lenis from "lenis";
   import { ScrollTrigger } from "gsap/ScrollTrigger";
   import { SplitText } from "gsap/SplitText";
   import { createParallaxAnimation } from "../../../utils/parallaxUtils.js";
@@ -172,6 +173,16 @@ const { title } = Astro.props;
           duration: { min: 0.3, max: 0.7 },
           ease: "power2.out",
           delay: 0.12,
+          // Lenis may still be easing out its last pixels: end it here, or
+          // both write the scroll, the direction flips and a short push
+          // down is taken back up to the hero.
+          onStart: () => {
+            const { lenis } = window as unknown as { lenis?: Lenis };
+            // one stopped by a dialog stays stopped (and is already still)
+            if (!lenis || lenis.isStopped) return;
+            lenis.stop();
+            lenis.start();
+          },
         },
       },
     });
